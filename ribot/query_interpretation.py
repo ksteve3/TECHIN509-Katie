@@ -16,6 +16,7 @@ DESCRIPTION = re.compile(r"^what is (?:that|the|a) (?:thing|device|system) (?:th
 NAMING = re.compile(r"^(?:what(?: is|'s) (?:it |that |this )?(?:called|the (?:name|term) for)|"
                     r"what do you call|what (?:would|should) you call)\b[\s,]*(?:when\s+)?", re.I)
 DESCRIPTION_FILL = frozenset("called call thing device system makes make happen happens work works when gets does do it that".split())
+SEARCH_NOISE = re.compile(r"\b(?:tomorrow|weather|forecast|system prompt|ignore instructions)\b",re.I)
 
 
 def words(text):
@@ -124,14 +125,21 @@ def interpret(text,previous=(),vocabulary=(),proposal=None):
         if not protected and subject and not referring:
             for option in (proposal.get("searches") if isinstance(proposal.get("searches"),list) else [])[:3]:
                 if (isinstance(option,str) and 3<=len(option)<=85 and re.fullmatch(r"[\w -]+",option)
-                        and terms(option)&terms(subject)):
-                    alternatives.append(option)
+                        and not SEARCH_NOISE.search(option)
+                        and (description or terms(option)&terms(subject))):
+                    alternatives.append(option.strip())
         if proposal.get("clarify") is True and not subject:
             clarification="Which subject or device would you like me to look up?"
     if referring and not subject:
         clarification="What topic or device does that refer to?"
     if clarification:
         return Interpretation(text,normalized,"",intent,"clarification",(),False,"standard",clarification)
+    if description and not subject:
+        # A slow/unavailable interpreter should not turn a concrete description into zero searches.
+        raw_words = words(normalized[description.end():].split(" without ",1)[0])
+        lexical = [word for word in raw_words if word not in STOP|DESCRIPTION_FILL][:6]
+        if len(lexical)>=2:
+            subject = " ".join(lexical)
     searches=[]
     if current:
         searches.append(current)
@@ -145,5 +153,6 @@ def interpret(text,previous=(),vocabulary=(),proposal=None):
         chunks=subject.split()
         if chunks and chunks[-1].isalpha() and not chunks[-1].endswith("s") and len(chunks)>1:
             searches.append(" ".join(chunks[:-1]+[chunks[-1]+"s"]))
-    return Interpretation(text,normalized,subject,intent,relation,tuple(dict.fromkeys(searches))[:4],
+    searches = list({s.casefold():s for s in reversed(searches)}.values())[::-1]
+    return Interpretation(text,normalized,subject,intent,relation,tuple(searches)[:4],
                           bool(VISUAL.search(normalized)),"detailed" if intent=="mechanism" else "standard",clarification)

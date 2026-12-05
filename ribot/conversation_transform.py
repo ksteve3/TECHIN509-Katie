@@ -449,10 +449,18 @@ def followup_probe(question, mode, previous):
     if request.kind == "definition" and request.target and not terms(request.target) <= terms(material):
         return "What is "+request.target+"?"
     subject = prior.get("research_topic","")
-    if (request.kind == "why" and not request.target and not SUPPORTS["why"].search(material)
+    if (request.kind == "why" and not request.target
+            and (mechanism_followup(question,prior) or not SUPPORTS["why"].search(material))
             and re.fullmatch(r"[\w -]{3,80}",subject) and not UNSAFE.search(subject)):
         return "How does "+subject+" work?"
     return ""
+
+
+def mechanism_followup(question, prior):
+    """A cited definition is not the same as a supported operating sequence."""
+    return (not prior.get("mechanism_supported")
+            and bool(re.fullmatch(r"how (?:does|do) (?:it|that|this|they) (?:work|operate|function)",
+                                  normalize(question))))
 
 
 def safety_topic(subject, question, sources, material):
@@ -521,9 +529,13 @@ def compose_initial(question, answer, details, model):
     if not packets:
         return answer
     labels = {key:reference(sources[key][1]).strip("[]") for key in packets}
+    style = describe(request)
+    if descriptive_query(question):
+        style += (" Name a matching concept and give the distinguishing traits and conditions supported by the"
+                  " sources. Avoid unrelated claims, implied causes and claims that only one design fits.")
     begin = perf_counter()
     result = grounded_compose.compose(model,question=question,kind=request.kind,subject=subject,prior_question="",
-                packets=packets,labels=labels,mechanism=bool(details.get("mechanism_supported")),style=describe(request),
+                packets=packets,labels=labels,mechanism=bool(details.get("mechanism_supported")),style=style,
                 gap_focus=terms(question)-terms(subject),count=request.count,form=request.form,initial=True)
     claims = grounded_compose.claim_rows(result["units"],list(packets)) if result["ok"] else []
     if not claims:
@@ -634,6 +646,8 @@ def transform(question, mode, previous, model):
             inherited.update(form=previous_style["format"],count=previous_style.get("count"))
         request = replace(request,**inherited)
     if not sources and not prior.get("validated_calculations"):
+        return None
+    if sources and mechanism_followup(question,prior):
         return None
     figures = prior.get("related_source_figures") or prior.get("source_figures") or []
     model_ms = 0

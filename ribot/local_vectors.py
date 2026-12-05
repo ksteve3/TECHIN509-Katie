@@ -17,8 +17,8 @@ CANDIDATE_LIMIT = 512
 MAX_RESPONSE = 512_000
 
 
-def _loopback_json(path, data=None):
-    with closing(HTTPConnection("127.0.0.1", 11434, timeout=35 if data is not None else 4)) as connection:
+def _loopback_json(path, data=None, *, timeout=None):
+    with closing(HTTPConnection("127.0.0.1", 11434, timeout=timeout or (35 if data is not None else 4))) as connection:
         body = None if data is None else json.dumps(data).encode("utf-8")
         connection.request("GET" if data is None else "POST", path, body=body,
                            headers={"Content-Type": "application/json"})
@@ -128,3 +128,24 @@ def fuse_rankings(*ranked_lists, constant=40):
         for rank,uid in enumerate(dict.fromkeys(results),1):
             scores[uid] = scores.get(uid,0) + 1/(constant+rank)
     return sorted(scores,key=lambda uid:(-scores[uid],uid))
+
+
+def rerank_article_passages(query, passages, *, timeout=2):
+    """Optional rank-only Nomic pass on no more than eight shortlisted passages."""
+    if not 2 <= len(passages) <= 8:
+        return []
+    inputs = ["search_query: " + query[:600]]
+    inputs.extend("search_document: " + passage[:TEXT_LIMIT] for passage in passages)
+    reply = _loopback_json("/api/embed", {"model":OllamaEmbeddings.model, "input":inputs,
+                           "truncate":False, "keep_alive":"60s"}, timeout=timeout)
+    vectors = reply.get("embeddings", [])
+    if not isinstance(vectors,list) or len(vectors) != len(inputs):
+        return []
+    normalized = []
+    for vector in vectors:
+        if (not isinstance(vector,list) or len(vector)!=OllamaEmbeddings.dimension or
+                not all(type(value) in (float,int) and isfinite(value) for value in vector)):
+            return []
+        norm = sqrt(sum(value*value for value in vector))
+        normalized.append([value/norm for value in vector] if norm else vector)
+    return semantic_rank(normalized[0],list(enumerate(normalized[1:])),limit=len(passages))

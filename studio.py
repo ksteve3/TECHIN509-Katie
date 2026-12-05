@@ -544,7 +544,8 @@ def chat_view():
                                       video_catalog=video_catalog, subtitle_index=subtitle_search,
                                       memory=memory, rewrite_mode=db.get("rewrite_mode","deterministic"),
                                       synthesis_model=research, grounded_model=research if grounded_enabled else None,
-                                      research_engine=True, transformation_model=transformation_model)
+                                      research_engine=True, transformation_model=transformation_model,
+                                      article_semantics=db.get("semantic_catalog",False))
             if not db.get("illustrations",True):
                 details.pop("source_figures", None)
                 details.pop("related_source_figures", None)

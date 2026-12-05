@@ -6,7 +6,8 @@ from time import perf_counter
 
 from .archive_directory import ArchiveDirectory
 from .diagrams import SOLAR_SOURCE
-from .excerpts import excerpt
+from .excerpts import sentence_windows
+from .local_vectors import fuse_rankings, rerank_article_passages
 from .preparedness import eligible_sections
 from .query_interpretation import IDENTIFIERS, descriptive_query, interpret, terms
 from .research_turn import citation, exact_claims
@@ -31,34 +32,72 @@ SECONDS=38
 
 def researchable(question, model_enabled):
     if (re.fullmatch(r"(?:hi|hello|hey|thanks|thank you|ok|okay|which curated documents are available)[.!? ]*",question,re.I)
-            or re.match(r"(?:please\s+)?compare\b",question,re.I)):
+        or re.match(r"(?:please\s+)?compare\b",question,re.I)):
         return False
     return not (SENSITIVE.search(question) or OUTSIDE.search(question)) and bool(
-        model_enabled or re.match(r"(?:what (?:is|are)|whats|how|why|find articles|tell me|explain|show me|can (?:u|you))\b",question,re.I))
+        model_enabled or descriptive_query(question) or
+        re.match(r"(?:what (?:is|are)|whats|how|why|find articles|tell me|explain|show me|can (?:u|you))\b",question,re.I))
 
 
-def rank_sections(sections, query, subject, *, mechanism):
+def rank_sections(sections, query, subject, *, mechanism, semantic_seconds=0):
     wanted=terms(query)|terms(subject)
     ranked=[]
     for index,(heading,body) in enumerate(sections):
         if mechanism and (MAINTENANCE.search(heading) or body.casefold().startswith(("adaptation from", "references", "in order to build"))):
             continue
         section=terms(heading)
-        overlap=wanted & terms(body)
-        on_topic_heading=bool(mechanism and OPERATION_HEADING.search(heading) and MECHANISM.search(body))
-        if len(body)<45 or not (overlap or on_topic_heading):
-            continue
-        signal=bool(MECHANISM.search(body) and EXPLAINS.search(body))
-        if mechanism and not signal:
-            continue
-        score=len(overlap) + 2*len(wanted & section) + (12 if on_topic_heading else 0)
-        text=excerpt(body,870)
-        if text:
-            ranked.append((-score,index,heading,text))
-    chosen=sorted(ranked)[:3]
+        options = []
+        for text in sentence_windows(body):
+            overlap=wanted & terms(text)
+            on_topic_heading=bool(mechanism and OPERATION_HEADING.search(heading) and MECHANISM.search(text))
+            if len(text)<45 or not (overlap or on_topic_heading):
+                continue
+            if mechanism and not (MECHANISM.search(text) and EXPLAINS.search(text)):
+                continue
+            illustrated = bool(visual_refs(text))
+            if not options or illustrated or overlap != wanted & terms(options[-1][3]):
+                score=len(overlap) + 2*len(wanted & section) + (12 if on_topic_heading else 0) + illustrated
+                options.append((-score,index,heading,text))
+        if options:
+            ranked.append(min(options,key=lambda item:item[0]))
+    shortlist=sorted(ranked)[:8]
+    if mechanism and shortlist:
+        heading=shortlist[0][2]
+        operating=[entry for entry in shortlist if entry[2]==heading]
+        if OPERATION_HEADING.search(heading) and len(operating)>=3:
+            shortlist=operating
+    chosen=shortlist[:3]
+    if semantic_seconds and len(shortlist)>3:
+        try:
+            semantic = rerank_article_passages(query, [f"{heading}\n{text}" for _,_,heading,text in shortlist],
+                                               timeout=semantic_seconds)
+            if semantic:
+                fused = fuse_rankings(range(len(shortlist)),semantic)
+                # Keep the top lexical/operating hit and its source figure links.
+                chosen = [shortlist[i] for i in dict.fromkeys([0,*fused])][:3]
+        except (RuntimeError, *FAILURES):
+            pass
+    if mechanism and chosen and len(chosen)<3:
+        selected = {index for _,index,_,_ in chosen}
+        for _,index,heading,body in tuple(chosen):
+            if len(chosen)>=3 or index+1 in selected or index+1>=len(sections):
+                continue
+            next_heading, next_body = sections[index+1]
+            if next_heading != heading or MAINTENANCE.search(next_heading):
+                continue
+            for text in sentence_windows(next_body):
+                if (len(text)>=45 and re.search(r"\b(?:must|only if|unless|until|when)\b",text,re.I)
+                        and len(terms(text)&terms(body))>=2):
+                    chosen.append((0,index+1,heading,text))
+                    selected.add(index+1)
+                    break
     if chosen and all(entry[2]==chosen[0][2] for entry in chosen):
         chosen.sort(key=lambda entry:entry[1])
     return [(heading,text) for _,_,heading,text in chosen]
+
+
+def visual_refs(text):
+    return re.search(r"\b(?:fig(?:ure)?\.?|diagram|illustration)\s*\d",text,re.I)
 
 
 def conflicting_measurements(hits):
@@ -76,26 +115,46 @@ def conflicting_measurements(hits):
 
 def supports_description(question, passage):
     """Require an explicit source match for a negative distinguishing condition."""
+    direction = re.compile(r"\b(?:uphill|climb\w*|upward\w*|up|rais\w*|ris(?:e|es|ing)|lift\w*)\b",re.I)
+    upward_evidence = re.compile(r"\b(?:uphill|upward\w*|up|higher|rais\w*|ris(?:e|es|ing)|lift\w*)\b",re.I)
+    if direction.search(question):
+        description = descriptive_query(question)
+        clues = terms(direction.sub("",question[description.end():] if description else question))
+        if not upward_evidence.search(passage) or not clues & terms(passage):
+            return False
     condition=re.search(r"\bwithout\s+([a-z]+)\b",question,re.I)
     if not condition:
         return True
     omitted=re.escape(condition[1])
-    return bool(re.search(r"\b(?:without|rather than|no|does not (?:need|require|use))\s+"+omitted+r"\b",passage,re.I))
+    proof = re.compile(r"\b(?:without(?: (?:using|requiring|needing|the use of))?|rather than|no|"
+                       r"(?:does|do) not (?:need|require|use))\s+"+omitted+r"\b",re.I)
+    negated = re.compile(r"\b(?:cannot|can['’]t|not able to|unable to|(?:does|do|will) not "
+                         r"(?:work|run|function|operate))\b",re.I)
+    return any(not negated.search(clause[:found.start()]) for clause in re.split(r"[.!?;]",passage)
+               if (found:=proof.search(clause)))
 
 
-def run_engine(question,mode,retriever,archives,previous,model,registry_factory,events,*,prefer_composer=False):
+def run_engine(question,mode,retriever,archives,previous,model,registry_factory,events,*,prefer_composer=False,
+               query_model=None, article_semantics=False, article_hint=None):
     start=perf_counter()
     directory=ArchiveDirectory(archives.catalog,archives.enabled)
     vocabulary=directory.vocabulary()
     plan=interpret(question,previous,vocabulary)
     events.append(dict(tool="interpret_query",milliseconds=round((perf_counter()-start)*1000,2),result=plan.relation))
     unknown=len(terms(plan.subject)-{t for v in vocabulary for t in terms(v)})
-    needs_help=not plan.subject or (plan.relation=="new" and unknown>=2 and len(terms(plan.subject))>=2)
-    if model and needs_help and hasattr(model,"interpret_research") and not plan.clarification and not IDENTIFIERS.search(question):
+    description=bool(descriptive_query(plan.normalized))
+    if article_hint and not any(row["uuid"]==article_hint.get("uuid") for row in archives.enabled):
+        article_hint=None
+    needs_help=not article_hint and (description or not plan.subject or (
+        plan.relation=="new" and unknown>=2 and len(terms(plan.subject))>=2))
+    lookup_model = query_model if description and query_model else model
+    if lookup_model and needs_help and not plan.clarification and not IDENTIFIERS.search(question):
         begin=perf_counter()
         try:
-            proposal=model.interpret_research(question)
-            plan=interpret(question,previous,vocabulary,proposal)
+            operation=(getattr(lookup_model,"expand_description",None) if description else None) or (
+                getattr(lookup_model,"interpret_research",None))
+            if operation:
+                plan=interpret(question,previous,vocabulary,operation(question))
         except RuntimeError:
             pass
         events.append(dict(tool="ollama.interpret_research",milliseconds=round((perf_counter()-begin)*1000,2),result=plan.relation))
@@ -111,7 +170,9 @@ def run_engine(question,mode,retriever,archives,previous,model,registry_factory,
         attempted.update(row.get("uuid") for row in top)
         local=ArchiveSearch(archives.catalog,top)
         used.extend(row.get("title") or row.get("filename") for row in top)
-        return local.search(query,budget=remaining(8),flexible=True)
+        options = {"allow_passage_match":True,
+                   "passage_filter":lambda text:supports_description(plan.normalized,text)} if description else {}
+        return local.search(query,budget=remaining(8),flexible=True,**options)
 
     def inspect(uuid,path,query):
         try:
@@ -119,7 +180,8 @@ def run_engine(question,mode,retriever,archives,previous,model,registry_factory,
         except FAILURES:
             data=[]
         return {"sections":[dict(section=a,passage=b) for a,b in rank_sections(
-            data,query,plan.subject,mechanism=plan.intent=="mechanism")]}
+            data,query,plan.subject,mechanism=plan.intent=="mechanism",
+            semantic_seconds=remaining(2) if article_semantics and deadline-perf_counter()>2 else 0)]}
 
     search_tool=ValidatedTool("research_archive","Search at most two approved archives for a subject.",
         object_schema({"query":QUERY}),lookup,
@@ -141,12 +203,14 @@ def run_engine(question,mode,retriever,archives,previous,model,registry_factory,
             result=registry.dispatch({"name":"search_docs","input":{"query":query,"k":24}})
             evidence.extend(hit for hit in (result.output or {}).get("hits",[]) if hit["chunk_id"] in eligible)
             mechanism_supported=bool(evidence and plan.intent=="mechanism")
-        archive_hit=None
+        archive_hit=article_hint
+        if archive_hit:
+            searched.append("Cited ZIM article")
         if mode in ("Combined knowledge","Selected ZIM archives") and not archives.enabled:
             remaining_parts.append("No archives are approved for local research.")
-        elif mode in ("Combined knowledge","Selected ZIM archives") and plan.searches:
+        elif not archive_hit and mode in ("Combined knowledge","Selected ZIM archives") and plan.searches:
             searched.append("Selected ZIM archives")
-            for term in plan.searches[:2]:
+            for term in plan.searches[:4 if description else 2]:
                 if perf_counter()>=deadline or archive_hit:
                     break
                 result=registry.dispatch({"name":"research_archive","input":{"query":term}})
@@ -229,7 +293,10 @@ def run_engine(question,mode,retriever,archives,previous,model,registry_factory,
     if searched:
         blocks.append("Searched: "+", ".join(searched)+".")
     topic=plan.subject
-    if (matched_search and not IDENTIFIERS.search(question) and terms(matched_search)&terms(topic) and
+    if description and archive_hit:
+        title = archive_hit["article"].rsplit("/",1)[-1]
+        topic = matched_search if terms(matched_search) <= terms(title) else title
+    elif (matched_search and not IDENTIFIERS.search(question) and terms(matched_search)&terms(topic) and
             SequenceMatcher(None,matched_search.casefold(),topic.casefold(),autojunk=False).ratio()>=.74):
         topic=matched_search
     return "\n\n".join(blocks),dict(evidence=ordered or evidence,warnings=list(dict.fromkeys(warnings)),verified=list(dict.fromkeys(verified)),

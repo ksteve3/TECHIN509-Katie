@@ -6,9 +6,11 @@ import socket
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from collections import OrderedDict
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from http.client import HTTPConnection, HTTPException
+from threading import Lock
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from .excerpts import excerpt, sentences
@@ -20,6 +22,8 @@ HIT = object_schema({key: TEXT for key in (
     "uuid", "archive", "article", "path", "passage", "date")})
 FAILURES = (ValueError, KeyError, OSError, HTTPException, ET.ParseError)
 QUERY = {"type": "string", "minLength": 1, "maxLength": 140}
+_SECTION_CACHE = OrderedDict()
+_SECTION_LOCK = Lock()
 
 
 def seconds_left(deadline):
@@ -86,6 +90,7 @@ def server(program, paths, deadline):
 
 
 class Paragraphs(HTMLParser):
+    paragraph_limit = 2200
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.skip = []
@@ -106,7 +111,7 @@ class Paragraphs(HTMLParser):
         if tag == "p" and self.current is not None:
             content = " ".join("".join(self.current).split())
             if len(content) >= 40:
-                if bounded := excerpt(content, 2200):
+                if bounded := excerpt(content, self.paragraph_limit):
                     self.paragraphs.append(bounded)
             self.current = None
 
@@ -116,6 +121,7 @@ class Paragraphs(HTMLParser):
 
 
 class SectionParagraphs(Paragraphs):
+    paragraph_limit = 12000
     def __init__(self):
         super().__init__()
         self.section = "Overview"
@@ -166,7 +172,8 @@ def archive_excerpt(passage, archive, title, limit=650):
     return excerpt(passage, limit)
 
 
-def search_book(port, book, row, query, deadline, additional=False, flexible=False):
+def search_book(port, book, row, query, deadline, additional=False, flexible=False, allow_passage_match=False,
+                passage_filter=None):
     params = urlencode({"books.name": book, "pattern": query, "pageLength": 3, "format": "xml"})
     raw = local_get(port, "/search?" + params, 64000, deadline)
     if re.search(br"<!\s*(?:DOCTYPE|ENTITY)", raw, re.I):
@@ -210,7 +217,7 @@ def search_book(port, book, row, query, deadline, additional=False, flexible=Fal
             lead = " ".join(re.findall(r"\w+", first_sentence.casefold()))
             body_match = f" {phrase} " in f" {normalized} " or (flexible and len(target)>1 and target<=terms(clipped))
             lead_match = f" {phrase} " in f" {lead} " or (flexible and len(target)>1 and target<=terms(first_sentence))
-            if len(clipped) >= 45 and body_match and (matching_title or lead_match):
+            if len(clipped) >= 45 and body_match and (matching_title or lead_match or allow_passage_match):
                 excerpts.append(clipped)
                 if len(excerpts) == (4 if additional and earlier is None else 2):
                     break
@@ -218,6 +225,8 @@ def search_book(port, book, row, query, deadline, additional=False, flexible=Fal
             hit = {"uuid": row["uuid"], "archive": (row.get("title") or book)[:200],
                    "article": title, "path": path, "passage": "\n\n".join(excerpts[:2]),
                    "date": str(row.get("publication_date") or "Unknown")}
+            if passage_filter is not None and not passage_filter(hit["passage"]):
+                continue
             if not additional or earlier is not None:
                 return hit
             if len(excerpts)>2:
@@ -262,7 +271,8 @@ class ArchiveSearch:
                 warnings.append((row.get("title") or row["filename"]) + " unavailable or changed")
         return paths, warnings
 
-    def search(self, query, additional=False, *, budget=18, flexible=False):
+    def search(self, query, additional=False, *, budget=18, flexible=False, allow_passage_match=False,
+               passage_filter=None):
         selected = self.select(query)
         paths, warnings = self.available(selected)
         paths = dict(list(paths.items())[:2])
@@ -280,8 +290,11 @@ class ArchiveSearch:
                     if uid not in paths:
                         continue
                     try:
-                        hit = (search_book(port,paths[uid].stem,row,query,deadline,additional=additional,flexible=flexible)
-                               if additional or flexible else
+                        mode = {"allow_passage_match":True} if allow_passage_match else {}
+                        if passage_filter is not None:
+                            mode["passage_filter"] = passage_filter
+                        hit = (search_book(port,paths[uid].stem,row,query,deadline,additional=additional,flexible=flexible,**mode)
+                               if additional or flexible or mode else
                                search_book(port,paths[uid].stem,row,query,deadline))
                         if hit:
                             result["hits"].append(hit)
@@ -311,6 +324,12 @@ class ArchiveSearch:
             raise ValueError("Archive is disabled.")
         path=article_path(path)
         archive=self.catalog.archive(row)
+        stat = archive.stat()
+        key = (uid, archive, stat.st_size, stat.st_mtime_ns, path)
+        with _SECTION_LOCK:
+            if key in _SECTION_CACHE:
+                _SECTION_CACHE.move_to_end(key)
+                return list(_SECTION_CACHE[key])
         exe=self.catalog.executable()
         if not exe:
             raise ValueError("Kiwix unavailable.")
@@ -319,7 +338,12 @@ class ArchiveSearch:
             where="/raw/"+quote(archive.stem,safe="")+"/content/"+quote(path,safe="/")
             parser=SectionParagraphs()
             parser.feed(local_get(port,where,320_000,deadline).decode("utf-8","replace"))
-            return parser.sections
+        with _SECTION_LOCK:
+            _SECTION_CACHE[key] = tuple(parser.sections)
+            _SECTION_CACHE.move_to_end(key)
+            while len(_SECTION_CACHE) > 24:
+                _SECTION_CACHE.popitem(last=False)
+        return parser.sections
 
     def visual(self, hit, *, caption_filter=None):
         from .visuals import supporting_visual

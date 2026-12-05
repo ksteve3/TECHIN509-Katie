@@ -5,7 +5,7 @@ from time import perf_counter
 
 from .evidence_synthesis import compose_evidence
 from .classification import saved_categories
-from .conversation_transform import compose_initial, followup_probe, initial_query, transform
+from .conversation_transform import compose_initial, followup_probe, historical_anchor, initial_query, transform
 from .excerpts import sentences
 from .grounded_answer import compose_grounded
 from .grounded_compose import enabled as composer_enabled
@@ -175,7 +175,7 @@ def supplemental_turn(question, retriever, events, start, mode, tool, name, key,
 
 def respond(question, mode, retriever, archives, model=None, previous=(), *, video_catalog=None, subtitle_index=None,
             memory=None, rewrite_mode="legacy", synthesis_model=None, educational=False, grounded_model=None,
-            research_engine=False, transformation_model=None):
+            research_engine=False, transformation_model=None, article_semantics=False):
     if not isinstance(question, str) or not 0 < len(question.strip()) or len(question) > 600:
         raise ValueError("Enter a question of up to 600 characters.")
     if mode not in (DOCS, ZIM, BOTH, VIDEOS, TRANSCRIPTS, MEMORY):
@@ -192,7 +192,8 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
         if subject := archive_topic(topic + "?"):
             factual, facts = respond(topic+"?",mode,retriever,archives,model,previous,
                                      rewrite_mode=rewrite_mode, synthesis_model=synthesis_model, grounded_model=grounded_model,
-                                     research_engine=research_engine, transformation_model=transformation_model)
+                                     research_engine=research_engine, transformation_model=transformation_model,
+                                     article_semantics=article_semantics)
             related, videos = respond("Find videos about "+subject,VIDEOS,retriever,archives,
                                       video_catalog=video_catalog)
             facts["catalog_records"] = [hit for hit in videos.get("catalog_records",[])
@@ -274,8 +275,13 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
         if probe:
             events.append({"tool":"targeted_followup","milliseconds":0,"result":"Retained passages did not cover the requested detail"})
         research_question = probe or initial_query(question)
+        prior = historical_anchor(previous) if probe and probe.startswith("How does ") else None
+        article_hint = next((item for item in (prior or {}).get("evidence",[])
+                             if item.get("uuid") and item.get("path") and item.get("passage")),None)
         answer, details=run_engine(research_question,mode,retriever,archives,() if probe else previous,interpreter,
-                                  TracedRegistry,events,prefer_composer=bool(first_composer))
+                                  TracedRegistry,events,prefer_composer=bool(first_composer),
+                                  query_model=transformation_model,article_semantics=article_semantics,
+                                  article_hint=article_hint)
         retrieval=round(sum(event["milliseconds"] for event in events if not event["tool"].startswith("ollama.")),2)
         details |= {"mode":mode,"backend":"Bounded local research engine","trace":events,
             "retrieval_query":details["interpretation"]["normalized"],"retrieval_ms":retrieval,
