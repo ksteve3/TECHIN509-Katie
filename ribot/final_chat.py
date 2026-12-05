@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from .chatbot import ChatBot
 from .llm import FakeLLM
 from .preparedness import follow_up, matching_sections
+from .spoken_quantities import whole_number
 from .tool_registry import make_registry, valid
 
 REFUSAL = "I don't know based on the information available in my local documents."
@@ -14,7 +15,8 @@ MAX_QUESTION = 600
 MAX_LOG_TURNS = 200
 CALCULATION = re.compile(
     r"(?:please )?(?:calculate|compute|how much)\b[^?!.]{0,50}\bwater\b"
-    r"[^?!.]{0,35}\bfor (\d{1,5}) (?:people|persons?) (?:for )?(?:over )?(\d{1,4}) days?\s*[?!.]?",
+    r"[^?!.]{0,35}\bfor ([A-Za-z0-9 -]{1,25}) (?:people|persons?) (?:for )?(?:over )?"
+    r"([A-Za-z0-9 -]{1,25}) days?\s*[?!.]?",
     re.I,
 )
 
@@ -50,7 +52,11 @@ class PreparednessChatBot(ChatBot):
 
     def _answer(self, question, previous):
         if match := CALCULATION.fullmatch(question):
-            return self._calculate(question, *map(int, match.groups()))
+            try:
+                quantities = tuple(whole_number(value) for value in match.groups())
+            except ValueError as error:
+                return GroundedReply(str(error), backend="Deterministic calculator")
+            return self._calculate(question, *quantities)
         if re.match(r"^(?:please )?(?:calculate|compute)\b.*\bwater\b", question, re.I):
             return GroundedReply("Enter whole numbers for people and days in the water calculator.")
         query = follow_up(question, previous)
@@ -122,4 +128,3 @@ class PreparednessChatBot(ChatBot):
     def reset(self):
         super().reset()
         self.logger.turns.clear()
-

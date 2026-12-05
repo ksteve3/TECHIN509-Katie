@@ -102,7 +102,7 @@ class ToolRegistry:
         return ToolResult(error="The local tool returned invalid data.")
 
 
-def make_registry(retriever):
+def make_registry(retriever, extra=()):
     def search(query, k=8):
         return {"hits": [asdict(hit) for hit in retriever.search_hits(query, k=k)]}
 
@@ -129,5 +129,5 @@ def make_registry(retriever):
                 "assumptions": TEXT, "source_filename": TEXT, "source_url": TEXT,
             }),
         ),
+        *extra,
     ])
-
