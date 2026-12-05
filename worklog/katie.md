@@ -84,7 +84,7 @@ I ran python -B -m pytest -q -p no:cacheprovider with the offline socket guard a
 ## 2026-12-05 — RIBOT 2.5 publication review
 
 - I directed this publication review with Codex. Claude Code performed the independent architecture review and developed the structured audience and format parser, evidence-grounded composer, targeted sentence repair, and explicit gaps. Codex implemented evidence reuse, inline numbered figures, offline enhancement, the initial-answer path, and the Step 2 intent and citation regressions. I tested the candidate and approved a pull request for review.
-- I prepared the portable preview documentation, architecture and release notes in README.md, CHANGELOG.md, docs/OFFLINE_DESKTOP.md and docs/RIBOT_2_5_ARCHITECTURE.md. The public snapshot preserves the verified application and regression-test files. Application and documentation commit: __CODE__.
+- I prepared the portable preview documentation, architecture and release notes in README.md, CHANGELOG.md, docs/OFFLINE_DESKTOP.md and docs/RIBOT_2_5_ARCHITECTURE.md. The public snapshot preserves the verified application and regression-test files. Application and documentation commit: `40af04097e02f02e59ddaac0489273d04a494042`.
 - I ran the full pytest suite through the socket audit guard with FakeLLM and fake embeddings, `-q -p no:cacheprovider`, and bytecode writes disabled. Result: 361 passed in 10.80 seconds with zero external network attempts. My separate five-question rehearsal used live Ollama and local Kiwix. Its rounded timings and known limits are in the architecture guide.
 - Open review items include semantic claim verification, occasional format fallback, and the quality limits of some archived images. The sealed evaluation, diagnostic files and personal runtime data stay local.
 
@@ -92,3 +92,9 @@ I ran python -B -m pytest -q -p no:cacheprovider with the offline socket guard a
 
 - I directed Codex to update the existing draft review in place. I published aggregate catalog and archive coverage, a diagram and version timeline, portable launch and library setup, and the exact five rehearsed prompts with timings. The Claude Code and Codex implementation credit is in the preceding entry. Documentation commit: `b335bbe62bcf17de03f778ea54fe029b50565132`.
 - I used the guarded `pytest -q -p no:cacheprovider` run with FakeLLM and fake embeddings. Result: 361 passed in 10.60 seconds, with zero external network attempts. No application or regression-test files changed. Open limitations include heuristic citation validation, occasional formatting fallback and the unrun sealed evaluation.
+
+## 2026-12-05 — RIBOT 2.5 retrieval publication
+
+- I directed Codex to prepare the retrieval preview I tested for the existing draft review. I brought the approved retrieval changes into the sanitized publication branch without importing development-only history. The Claude Code architecture and composer contributions and the preceding Codex features are recorded above.
+- I published the description-query expansion, on-demand sentence windows, optional Nomic passage reranking, direct article follow-ups, and five new focused tests in `c3f88ecb1735dbe4e2f4d13ed43fef7950f0bd7d`. I recorded the architecture and single-run local timings in README.md, CHANGELOG.md and docs/RIBOT_2_5_ARCHITECTURE.md in `4649c9fd57adabb189e2edf50ccdc9086053ef1b`.
+- I used guarded `pytest -q -p no:cacheprovider` with FakeLLM, fake embeddings and no bytecode writes on the publication candidate. It passed 366 tests in 5.94 seconds with zero external network attempts. In the local live run, the naming and mechanism questions succeeded. The simplification fell back to cited source passages, and the two unrelated questions had insufficient archive evidence.
