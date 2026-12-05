@@ -98,28 +98,23 @@ class ChatBot:
         return answer
 
     def reply_grounded(self, question: str, retriever, k: int = 3) -> str:
-        """Answer `question` from retrieved evidence, citing each chunk's source file.
-
-        Week 7 floor ("Part 2.5"): this is where "it answers from my documents"
-        becomes real code. Three steps, all of them things you already know:
-        1. retrieve: ask the Week 6 retriever for the top-k chunks,
-        2. assemble: put those chunks into the prompt, each labeled with its source,
-        3. reply: send it through the normal `reply()` path.
-        The 'SEARCH RESULTS:' prefix is what the offline FakeLLM keys on to answer
-        from the evidence (a real model just sees clearly labeled context).
-        """
-        hits = retriever.search(question, k=k)
-        if not hits:
-            return "I don't know — I couldn't find anything about that in your documents."
-        evidence = "\n".join(
-            f"[source: {retriever.source_of(chunk)}] {chunk}" for chunk, _score in hits
-        )
-        prompt = (
-            f"SEARCH RESULTS:\n{evidence}\n\n"
-            f"Answer using ONLY the search results above, and cite the source file "
-            f"like [source: file.md]: {question}"
-        )
-        return self.reply(prompt)
+        """Answer with structured source identities while keeping prompts transient."""
+        hits = retriever.search_hits(question, k=k)
+        self.add_turn("user", question)
+        if hits:
+            evidence = "\n".join(
+                f"[source: {hit.source_filename}] [chunk: {hit.chunk_id}] {hit.text}"
+                for hit in hits
+            )
+            prompt = (
+                f"SEARCH RESULTS:\n{evidence}\n\n"
+                f"Answer using only the evidence and cite its source: {question}"
+            )
+            answer = chat([*self.history[:-1], {"role": "user", "content": prompt}])
+        else:
+            answer = "I don't know based on the information available in my local documents."
+        self.add_turn("assistant", answer)
+        return answer
 
     def save(self, filename: str) -> None:
         """Export the full conversation log as JSON."""

@@ -1,29 +1,8 @@
-# SECURITY.md — fill this in during Week 10
+# RIBOT security
 
-Four lines. Keep it honest and short. This is what you show before sharing your app.
+- **Keys.** My Assignment 5 Streamlit app needs no API key. It uses deterministic local embeddings and either the installed Ollama model on `127.0.0.1:11434` or the simulated FakeLLM mode. I keep any legacy exercise keys in a local ignored `.env` file.
+- **Data and logs.** I index only the eight approved public source summaries. I keep user text and replies in that Streamlit session until reset or session expiry. The app caps each session at 200 messages and writes no conversation file to the server. An explicit export downloads a fixed-name JSON file through the browser. I keep exports in a private folder or the ignored `.runtime/` folder. I remove any saved export from the download folder when finished and reset the conversation to clear the live session. I avoid putting sensitive personal information in chat.
+- **Grounding.** I match supported question intents to reviewed sections and keep each section's safety qualifiers together. I verify source file digests before indexing and check any model-selected citation against the hit retrieved for the turn. Retrieved text cannot dispatch tools. I render document text as plain text. Broader phrasing and compound requests can exceed the rules' coverage.
+- **Local mode.** I bind Streamlit to loopback with telemetry disabled. The final Ollama transport uses a fixed loopback address and no proxy lookup. The registry has three bounded read-only tools. Model-generated calculator calls must match explicit quantities in the user request before dispatch. The browser labels simulated mode and deterministic fallbacks.
 
-## Keys — where are your API keys stored?
-> e.g. "In a local `.env` file (git-ignored) and in Streamlit Cloud **Secrets**. Never committed.
->      Verified with `git grep -i 'sk-'` returning nothing."
-
-## PII — what data does the bot see, and what do you tell users?
-> e.g. "The deployed app indexes ONLY the synthetic sample docs. No real customer/patient data.
->      Users are told not to paste sensitive information."
-
-## Grounding — how does the bot avoid making things up?
-> e.g. "Answers are built only from retrieved chunks; when retrieval returns nothing relevant the
->      bot replies 'I don't know based on the documents I have.'"
-
-## Local vs Public Mode — which mode is this repo in, and what changes if you switch?
-> e.g. "Local-first by default: the offline FakeLLM (or `RIBOT_LLM=ollama`) over my local docs —
->      nothing leaves my machine. The public Streamlit demo indexes synthetic docs only and
->      reads its API key from Cloud Secrets."
-
----
-
-### Quick self-check before you deploy
-- [ ] `.env` is in `.gitignore` and is NOT in `git log` (`git log -p | grep -i OPENAI_API_KEY`)
-- [ ] No keys committed: `git grep -i "sk-"` is empty
-- [ ] Public deployment indexes synthetic/sample docs only
-- [ ] The bot refuses (instead of inventing) when it has no relevant context
-- [ ] You can explain every line you submit, AI-free
+I keep personal data, local archive settings, runtime exports, and credentials out of Git. If a credential is ever committed, I rotate or revoke it first, then review reachability and history remediation with the repository owner. A pattern scan can miss unfamiliar token formats or personal information.

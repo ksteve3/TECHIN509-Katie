@@ -24,3 +24,17 @@
 - I committed the approved Assignment 3 implementation and documentation as b73a1e6bab5712caabd4ab0ebf9351fa27512fcb. This worklog entry is tracked separately.
 - I ran the existing virtual environment's pytest with `-q -p no:cacheprovider`, fake backends, dotenv disabled, and sockets and DNS blocked. All 122 tests passed with zero network attempts. The working and staged Git whitespace checks passed, and both notebook hashes matched.
 - Both unsupported questions still return irrelevant candidates. Weak-match rejection remains future work.
+
+## 2026-12-04 — Assignment 5 final implementation and rehearsal
+
+- Directing partner: Katie. Agent: Codex.
+- I approved the separate CDC storage reference and reused the existing ChatBot for the final Streamlit session. I added structured evidence checks, typed dispatch, the water tool, and a bounded loopback Ollama path with a labeled deterministic fallback.
+- Files changed: app.py, .streamlit/config.toml, .gitignore, README.md, SECURITY.md, assistant_memory.md, docs/ASSIGNMENT_5_FINAL.md, data/assignment5_sources/cdc_emergency_water_supply.md, ribot/chatbot.py, ribot/llm.py, ribot/final_chat.py, ribot/local_model.py, ribot/preparedness.py, ribot/tool_registry.py, ribot/water_supply.py, tests/test_assignment5.py, tests/test_assignment5_streamlit.py, and this entry.
+- Base commit: 96ba96971de1db238eb3e0e612f3a5c47126807f. Implementation remains uncommitted on codex/assignment-5-final.
+- Verification: python -B -m pytest -q -p no:cacheprovider passed 122 before edits and 159 after edits. I blocked external sockets and DNS for the final suite and used loopback for Streamlit's Windows test event loop. External network attempts: zero. python -B -m ribot.assignment3 golden --min-score 0.09 reproduced 10/10 Evidence@3 at 600/100 with zero network attempts. The final app refused both unsupported golden questions and displayed a validated real Ollama tool execution in the browser.
+- Open questions: some unfamiliar phrasing may exceed the reviewed intent rules. The calculator and checked local passages remain available if the model is unavailable. ZIM discovery is separate and the final app has no ZIM dependency.
+Katie directed Codex to protect the tested implementation on December 4, 2026. Application checkpoint commit 4d14b81. The backup tag includes this verification log.
+
+## 2026-12-04 — Katie directed Codex to prepare submission
+
+I kept my exact Assignment 5 checkpoint and prepared an equivalent publication branch from GitHub main. I changed README.md to use repository-relative launch paths and added setup instructions. The submission code is in 02c7529b00a2ff851756cbd1ff788cfca0c69b6d. My protected Assignment 5 suite passed 159 tests with python -B -m pytest -q -p no:cacheprovider using FakeLLM and offline embeddings, with zero external network attempts. My publication branch awaits approval to push and merge.

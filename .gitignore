@@ -1,7 +1,13 @@
 # SECRETS — never commit these
 .env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
 *.key
 secrets.*
+!.streamlit/secrets.example.toml
 
 # Python
 __pycache__/
@@ -23,3 +29,10 @@ chroma/
 
 # Your private documents — keep real/PII data OUT of the repo
 data/my_docs/
+
+# Private local settings and runtime conversation exports
+.local/
+.runtime/
+/conversations/
+ribot-conversation*.json
+*.jsonl

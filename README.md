@@ -1,5 +1,33 @@
 # `rag-starter` — the HMSTI 509 personal-assistant spine
 
+## Assignment 5 local demonstration
+
+Before launching for the first time, I create a virtual environment and install the project dependencies with `python -m venv .venv` and `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. I can run in Simulated FakeLLM mode after that setup. For real local inference I also install Ollama and download `qwen3.5:2b` while online.
+
+I run **RIBOT — Offline Knowledge Assistant** from this worktree. My demo uses
+approved preparedness summaries and a separate CDC water-storage reference.
+The Assignment 3 evaluation remains independently reproducible.
+
+From PowerShell in the repository root, with the project dependencies installed:
+
+```powershell
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:OPENAI_API_KEY = ' '
+$env:RIBOT_EMBED = 'fake'
+$env:STREAMLIT_BROWSER_GATHER_USAGE_STATS = 'false'
+& '.\.venv\Scripts\python.exe' -B -m streamlit run app.py
+```
+
+I open `http://127.0.0.1:8501` and select **Local Ollama (qwen3.5:2b)**.
+With Ollama running and the model already installed, **Check Ollama** verifies it is available from the running
+local service. **Simulated FakeLLM** is available for a repeatable demo
+without that service. The Streamlit configuration binds only to loopback.
+
+I use **Export conversation** to save a local JSON copy when needed. I
+reset the session to clear the live log and remove saved exports from my
+download location when finished. See [the Assignment 5 report](docs/ASSIGNMENT_5_FINAL.md)
+and [security notes](SECURITY.md).
+
 **Week 1 collaborator:** Mike
 
 This is the **one repository you grow all term**. In Week 1 it already runs a working assistant shell.
@@ -82,7 +110,7 @@ Launch the deterministic demo from a VS Code **PowerShell** terminal using the e
 virtual environment (see Quick start above for dependency setup):
 
 ```powershell
-Set-Location 'C:\Users\krste\projects\TECHIN509-Katie'
+# Run this command from the repository root.
 $env:OPENAI_API_KEY = ' '
 $env:RIBOT_LLM = 'fake'
 .\.venv\Scripts\python.exe -m ribot.chatbot

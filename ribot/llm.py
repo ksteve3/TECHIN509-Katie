@@ -63,6 +63,10 @@ class FakeLLM:
       - otherwise                  -> the memory demo, then a canned prose reply
     """
 
+    def choose_evidence(self, question, hit):
+        """Deterministically select the section already approved by the evidence rules."""
+        return hit["chunk_id"]
+
     def chat(self, messages: Sequence[Message]) -> str:
         system = " ".join(m["content"] for m in messages if m["role"] == "system")
         last_user = next(
