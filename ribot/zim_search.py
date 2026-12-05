@@ -11,7 +11,9 @@ from html.parser import HTMLParser
 from http.client import HTTPConnection, HTTPException
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
+from .excerpts import excerpt, sentences
 from .kiwix_job import bounded_job
+from .query_interpretation import terms
 from .tool_registry import TEXT, ValidatedTool, array, object_schema
 
 HIT = object_schema({key: TEXT for key in (
@@ -104,12 +106,40 @@ class Paragraphs(HTMLParser):
         if tag == "p" and self.current is not None:
             content = " ".join("".join(self.current).split())
             if len(content) >= 40:
-                self.paragraphs.append(content[:2200])
+                if bounded := excerpt(content, 2200):
+                    self.paragraphs.append(bounded)
             self.current = None
 
     def handle_data(self, data):
         if self.current is not None and not self.skip:
             self.current.append(data)
+
+
+class SectionParagraphs(Paragraphs):
+    def __init__(self):
+        super().__init__()
+        self.section = "Overview"
+        self.heading = None
+        self.sections = []
+
+    def handle_starttag(self,tag,attrs):
+        super().handle_starttag(tag,attrs)
+        if tag in ("h2","h3","h4") and not self.skip:
+            self.heading=[]
+
+    def handle_data(self,data):
+        super().handle_data(data)
+        if self.heading is not None and not self.skip:
+            self.heading.append(data)
+
+    def handle_endtag(self,tag):
+        before=len(self.paragraphs)
+        super().handle_endtag(tag)
+        if tag in ("h2","h3","h4") and self.heading is not None:
+            self.section=" ".join("".join(self.heading).split())[:120] or "Overview"
+            self.heading=None
+        if len(self.paragraphs)>before and len(self.sections)<120:
+            self.sections.append((self.section,self.paragraphs[-1]))
 
 
 def article_path(value):
@@ -128,7 +158,15 @@ def paragraphs(port, book, path, deadline):
     return parser.paragraphs
 
 
-def search_book(port, book, row, query, deadline):
+def archive_excerpt(passage, archive, title, limit=650):
+    damaged = "Solar energy's uses are limited by human ingenuity, and the finite resourced to build the sys."
+    if archive == "Appropedia" and title == "Solar energy" and damaged in passage:
+        # The source archive itself ends this sentence mid-word.
+        passage = " ".join(s for s in sentences(passage) if s != damaged) + " …"
+    return excerpt(passage, limit)
+
+
+def search_book(port, book, row, query, deadline, additional=False, flexible=False):
     params = urlencode({"books.name": book, "pattern": query, "pageLength": 3, "format": "xml"})
     raw = local_get(port, "/search?" + params, 64000, deadline)
     if re.search(br"<!\s*(?:DOCTYPE|ENTITY)", raw, re.I):
@@ -137,8 +175,10 @@ def search_book(port, book, row, query, deadline):
     if root.tag.lower().split("}")[-1] != "rss":
         raise ValueError("Invalid Kiwix search response.")
     phrase = " ".join(re.findall(r"\w+", query.casefold()))
+    target = terms(query)
     items = root.findall(".//item")[:3]
     items.sort(key=lambda item: item.findtext("title", "").casefold() != query.casefold())
+    earlier = None
     for item in items:
         link = urlsplit(item.findtext("link", ""))
         prefix = "/content/" + book + "/"
@@ -158,29 +198,32 @@ def search_book(port, book, row, query, deadline):
             continue
         excerpts = []
         title_phrase = " ".join(re.findall(r"\w+", title.casefold()))
-        matching_title = f" {phrase} " in f" {title_phrase} "
+        matching_title = f" {phrase} " in f" {title_phrase} " or (flexible and len(target)>1 and target<=terms(title))
         for passage in passages:
             letters = [letter for letter in passage if letter.isalpha()]
             if row.get("language") in ("eng", "en") and letters and sum(
                     letter.isascii() for letter in letters) < .8 * len(letters):
                 continue
-            clipped = passage[:650]
-            if len(passage) > len(clipped):
-                ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", clipped)]
-                clipped = clipped[:ends[-1]] if ends else clipped.rsplit(" ", 1)[0] + "…"
+            clipped = archive_excerpt(passage, row.get("title"), title)
             normalized = " ".join(re.findall(r"\w+", clipped.casefold()))
             first_sentence = re.split(r"[.!?](?=\s|$)", clipped, maxsplit=1)[0]
             lead = " ".join(re.findall(r"\w+", first_sentence.casefold()))
-            if (len(clipped) >= 45 and f" {phrase} " in f" {normalized} " and
-                    (matching_title or f" {phrase} " in f" {lead} ")):
+            body_match = f" {phrase} " in f" {normalized} " or (flexible and len(target)>1 and target<=terms(clipped))
+            lead_match = f" {phrase} " in f" {lead} " or (flexible and len(target)>1 and target<=terms(first_sentence))
+            if len(clipped) >= 45 and body_match and (matching_title or lead_match):
                 excerpts.append(clipped)
-                if len(excerpts) == 2:
+                if len(excerpts) == (4 if additional and earlier is None else 2):
                     break
         if excerpts:
-            return {"uuid": row["uuid"], "archive": (row.get("title") or book)[:200],
-                    "article": title, "path": path, "passage": "\n\n".join(excerpts),
-                    "date": str(row.get("publication_date") or "Unknown")}
-    return None
+            hit = {"uuid": row["uuid"], "archive": (row.get("title") or book)[:200],
+                   "article": title, "path": path, "passage": "\n\n".join(excerpts[:2]),
+                   "date": str(row.get("publication_date") or "Unknown")}
+            if not additional or earlier is not None:
+                return hit
+            if len(excerpts)>2:
+                return hit | {"passage":"\n\n".join(excerpts[2:])}
+            earlier = hit
+    return earlier
 
 
 class ArchiveSearch:
@@ -219,7 +262,7 @@ class ArchiveSearch:
                 warnings.append((row.get("title") or row["filename"]) + " unavailable or changed")
         return paths, warnings
 
-    def search(self, query):
+    def search(self, query, additional=False, *, budget=18, flexible=False):
         selected = self.select(query)
         paths, warnings = self.available(selected)
         paths = dict(list(paths.items())[:2])
@@ -229,7 +272,7 @@ class ArchiveSearch:
         if not exe:
             warnings.append("No available approved archive or trusted Kiwix service.")
             return result
-        deadline = time.monotonic() + 18
+        deadline = time.monotonic() + min(budget,18)
         try:
             with server(exe, paths.values(), deadline) as port:
                 for row in selected:
@@ -237,7 +280,9 @@ class ArchiveSearch:
                     if uid not in paths:
                         continue
                     try:
-                        hit = search_book(port, paths[uid].stem, row, query, deadline)
+                        hit = (search_book(port,paths[uid].stem,row,query,deadline,additional=additional,flexible=flexible)
+                               if additional or flexible else
+                               search_book(port,paths[uid].stem,row,query,deadline))
                         if hit:
                             result["hits"].append(hit)
                             result["verified"].append(uid)
@@ -258,9 +303,25 @@ class ArchiveSearch:
             raise ValueError("Kiwix unavailable.")
         deadline = time.monotonic() + 12
         with server(exe, [archive], deadline) as port:
-            return "\n\n".join(paragraphs(port, archive.stem, path, deadline))[:12000]
+            return excerpt("\n\n".join(paragraphs(port, archive.stem, path, deadline)), 12000)
 
-    def visual(self, hit):
+    def read_sections(self,uid,path,*,budget=10):
+        row=next((r for r in self.enabled if r["uuid"]==uid),None)
+        if row is None:
+            raise ValueError("Archive is disabled.")
+        path=article_path(path)
+        archive=self.catalog.archive(row)
+        exe=self.catalog.executable()
+        if not exe:
+            raise ValueError("Kiwix unavailable.")
+        deadline=time.monotonic()+min(budget,10)
+        with server(exe,[archive],deadline) as port:
+            where="/raw/"+quote(archive.stem,safe="")+"/content/"+quote(path,safe="/")
+            parser=SectionParagraphs()
+            parser.feed(local_get(port,where,320_000,deadline).decode("utf-8","replace"))
+            return parser.sections
+
+    def visual(self, hit, *, caption_filter=None):
         from .visuals import supporting_visual
 
         row = next((r for r in self.enabled if r["uuid"] == hit["uuid"]), None)
@@ -273,12 +334,30 @@ class ArchiveSearch:
                 return None
             deadline = time.monotonic() + 12
             with server(program, [path], deadline) as port:
-                return supporting_visual(port, path.stem, hit, deadline)
+                if caption_filter is None:
+                    return supporting_visual(port,path.stem,hit,deadline)
+                return supporting_visual(port,path.stem,hit,deadline,caption_filter=caption_filter)
         except FAILURES:
             return None
 
+    def referenced_figures(self,hit,requested,deadline):
+        from .source_figures import resolve_article
+
+        row=next((item for item in self.enabled if item["uuid"]==hit.get("uuid")),None)
+        if row is None or deadline<=time.monotonic():
+            return {}
+        try:
+            path=self.catalog.archive(row)
+            program=self.catalog.executable()
+            if program is None:
+                return {}
+            with server(program,[path],deadline) as port:
+                return resolve_article(port,path.stem,hit["path"],requested,deadline)
+        except FAILURES:
+            return {}
+
     def tool(self):
         return ValidatedTool("search_zim", "Find passages in enabled offline archives.",
-                             object_schema({"query": QUERY}), self.search,
+                             object_schema({"query": QUERY,"additional":{"type":"boolean"}},["query"]), self.search,
                              object_schema({"hits": array(HIT, 2), "verified": array(TEXT, 2),
                                             "warnings": array(TEXT, 5)}))

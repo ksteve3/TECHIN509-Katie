@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import unicodedata
+from .relevance import friendly_drive
 from pathlib import PurePosixPath
 
 from .catalog_semantics import search_titles, title_digest, title_text
@@ -159,7 +160,7 @@ class CatalogSearch:
             if any(f" {term} " in content for term in terms):
                 evidence.append(name)
         return {"record":row["id"],"title":meta["title"],"title_source":meta["title_source"],
-                "drive":volume["name"],"path":row["relative"],"metadata":meta,
+                "drive":friendly_drive(volume),"path":row["relative"],"metadata":meta,
                 "availability":"Connected" if volume["connected"] else "Disconnected",
                 "matches":evidence}
 

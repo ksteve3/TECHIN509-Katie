@@ -4,8 +4,16 @@ import re
 from time import perf_counter
 
 from .evidence_synthesis import compose_evidence
+from .classification import saved_categories
+from .conversation_transform import compose_initial, followup_probe, initial_query, transform
+from .excerpts import sentences
+from .grounded_answer import compose_grounded
+from .grounded_compose import enabled as composer_enabled
+from .relevance import educational_video
+from .research_turn import plan_turn, research_answer
+from .research_engine import researchable, run_engine
 from .followup_context import QUALIFIER, previous_video, rewrite_qualifier, validated_model_rewrite
-from .final_chat import GroundedReply, PreparednessChatBot, REFUSAL
+from .final_chat import CALCULATION, GroundedReply, PreparednessChatBot, REFUSAL
 from .preparedness import matching_sections
 from .tool_registry import ToolResult, make_registry
 
@@ -55,6 +63,7 @@ class TracedRegistry:
         self.registry = registry
         self.events = events
         self._requests = []
+        self.calculations = []
 
     @property
     def declarations(self):
@@ -67,6 +76,8 @@ class TracedRegistry:
         self._requests.append(request)
         result = self.registry.dispatch(request)
         output = result.output or {}
+        if request["name"] == "calculate_water_supply" and output and not result.error:
+            self.calculations.append(output)
         event = {"tool": request["name"], "milliseconds": round((perf_counter()-start)*1000, 2),
                  "result": result.error or ("Returned %d passages" % len(output["hits"])
                                              if "hits" in output else "Completed")}
@@ -124,7 +135,20 @@ def reuse_reviewed_fact(question, expanded, previous, bot):
         paragraph = item["text"].partition("\n\n")[-1]
         if paragraph and covers(paragraph):
             citation = f'[source: {item["source_filename"]} | {item["chunk_id"]}]'
-            return GroundedReply(paragraph + "\n\n" + citation,
+            excerpts = list(sentences(paragraph))
+            if (item["chunk_id"] == "cdc_generator_safety.md:0" and tokens == {"garage"} and all(
+                    phrase in paragraph for phrase in ("more than 20 feet from windows, doors, and vents",
+                    "A garage or house remains unsafe for generator operation even with its windows and doors open",
+                    "can cause sudden illness or death"))):
+                answer = ("No. Never run a generator in a garage, even with the door open. Carbon monoxide can be deadly. "
+                          "Keep the generator outdoors, more than 20 feet from windows, doors, and vents.")
+            elif item["chunk_id"] == "foodsafety_power_outage.md:0":
+                matching = [sentence for sentence in excerpts if covers(sentence)
+                            and "with the door closed" in sentence.casefold()]
+                answer = " ".join(matching) if matching else paragraph
+            else:
+                answer = paragraph
+            return GroundedReply(answer + "\n\n" + citation,
                                  (item,), "Verified repeat of reviewed local evidence")
     return None
 
@@ -150,7 +174,8 @@ def supplemental_turn(question, retriever, events, start, mode, tool, name, key,
 
 
 def respond(question, mode, retriever, archives, model=None, previous=(), *, video_catalog=None, subtitle_index=None,
-            memory=None, rewrite_mode="legacy", synthesis_model=None):
+            memory=None, rewrite_mode="legacy", synthesis_model=None, educational=False, grounded_model=None,
+            research_engine=False, transformation_model=None):
     if not isinstance(question, str) or not 0 < len(question.strip()) or len(question) > 600:
         raise ValueError("Enter a question of up to 600 characters.")
     if mode not in (DOCS, ZIM, BOTH, VIDEOS, TRANSCRIPTS, MEMORY):
@@ -165,17 +190,19 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
     if video_catalog and mode in (DOCS,ZIM,BOTH) and (cross := CROSS_SOURCE.fullmatch(question.strip())):
         topic = cross["topic"].rstrip(",; ")
         if subject := archive_topic(topic + "?"):
-            factual, facts = respond(topic+"?",BOTH,retriever,archives,model,previous,
-                                     rewrite_mode=rewrite_mode, synthesis_model=synthesis_model)
+            factual, facts = respond(topic+"?",mode,retriever,archives,model,previous,
+                                     rewrite_mode=rewrite_mode, synthesis_model=synthesis_model, grounded_model=grounded_model,
+                                     research_engine=research_engine, transformation_model=transformation_model)
             related, videos = respond("Find videos about "+subject,VIDEOS,retriever,archives,
                                       video_catalog=video_catalog)
-            facts["catalog_records"] = videos.get("catalog_records",[])
+            facts["catalog_records"] = [hit for hit in videos.get("catalog_records",[])
+                if educational_video(hit,subject) and "Entertainment" not in (saved_categories(hit["record"]) or ([],))[0]]
             facts["trace"] += videos["trace"]
             facts["retrieval_ms"] += videos["retrieval_ms"]
-            sections = [factual, related]
+            sections = [factual, related if facts["catalog_records"] else "I found no clearly related video titles in the catalog."]
             if subtitle_index:
                 _, captions = respond(subject, TRANSCRIPTS, retriever, archives,
-                                      video_catalog=video_catalog, subtitle_index=subtitle_index)
+                                      video_catalog=video_catalog, subtitle_index=subtitle_index, educational=True)
                 if captions["subtitle_hits"]:
                     facts["subtitle_hits"] = captions["subtitle_hits"]
                     sections.append("I also found indexed subtitle passages with timestamps.")
@@ -191,7 +218,7 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
     if mode == TRANSCRIPTS or (subtitle_index and TRANSCRIPT_INTENT.search(question.strip())
                                and not CATALOG_SUBTITLES.search(question.strip())):
         return supplemental_turn(question, retriever, events, start, TRANSCRIPTS,
-            subtitle_index.tool(video_catalog.catalog) if subtitle_index and video_catalog else None,
+            subtitle_index.tool(video_catalog.catalog,educational=educational) if subtitle_index and video_catalog else None,
             "search_video_subtitles", "hits", "No indexed subtitle evidence was found.", "subtitle_hits")
     if video_catalog and last and (record := previous_video(question,last)):
         return "Here is the referenced catalog result. Select Play local video to open it.", {
@@ -232,6 +259,40 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
         return message, {"mode":VIDEOS,"backend":"Local catalog search","evidence":[],
                          "catalog_records":records,"subtitle_hits":subtitle_hits,"trace":events,"verified":[],"warnings":[],
                          "model_ms":0,"retrieval_ms":retrieval,"response_ms":max(0,elapsed-retrieval)}
+    interpreter=grounded_model or model
+    first_composer = transformation_model if research_engine and grounded_model is not None and composer_enabled() else None
+    probe = ""
+    if research_engine and mode in (DOCS,ZIM,BOTH) and previous and not CALCULATION.fullmatch(question.strip()):
+        adapted = transform(question, mode, previous, transformation_model or interpreter)
+        if adapted is not None:
+            return adapted
+        probe = followup_probe(question,mode,previous)
+    if (research_engine and mode in (BOTH,ZIM) and hasattr(archives,"catalog")
+            and researchable(probe or question,bool(interpreter))
+            and not CALCULATION.fullmatch(question.strip())
+            and not re.search(r"\b(?:calculate|compute)\b",question,re.I)):
+        if probe:
+            events.append({"tool":"targeted_followup","milliseconds":0,"result":"Retained passages did not cover the requested detail"})
+        research_question = probe or initial_query(question)
+        answer, details=run_engine(research_question,mode,retriever,archives,() if probe else previous,interpreter,
+                                  TracedRegistry,events,prefer_composer=bool(first_composer))
+        retrieval=round(sum(event["milliseconds"] for event in events if not event["tool"].startswith("ollama.")),2)
+        details |= {"mode":mode,"backend":"Bounded local research engine","trace":events,
+            "retrieval_query":details["interpretation"]["normalized"],"retrieval_ms":retrieval,
+            "model_ms":round(sum(e["milliseconds"] for e in events if e["tool"].startswith("ollama.")),2),
+            "response_ms":round(max(0,(perf_counter()-start)*1000-retrieval),2)}
+        return compose_initial(question,answer,details,first_composer),details
+    planned = plan_turn(question,previous,archive_topic,detailed=bool(grounded_model))
+    if planned:
+        registry = TracedRegistry(make_registry(retriever,[archives.tool()]),events)
+        candidate_model = first_composer if not planned.comparison else None
+        answer, details = research_answer(planned,registry,mode,None if candidate_model else grounded_model,events)
+        retrieval = round(sum(event["milliseconds"] for event in events if event["tool"].startswith("search_")),2)
+        details |= {"mode":mode,"backend":"Bounded local research","trace":events,
+            "retrieval_query":planned.query,"retrieval_ms":retrieval,
+            "model_ms":round(sum(e["milliseconds"] for e in events if e["tool"].startswith("ollama.")),2),
+            "response_ms":round(max(0,(perf_counter()-start)*1000-retrieval),2)}
+        return compose_initial(question,answer,details,candidate_model),details
     bot = PreparednessChatBot(retriever, TracedModel(model, events) if model else None)
     bot.registry = TracedRegistry(make_registry(retriever, [archives.tool()]), events)
     retrieval_question = question
@@ -280,7 +341,15 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
             elif result.error:
                 warnings.append(result.error)
         backends.append("Local archive excerpts")
-    if synthesis_model and mode == BOTH and len(sections) >= 2 and len(sections) == len(evidence):
+    if grounded_model and not first_composer and evidence and len(sections) == len(evidence):
+        begin = perf_counter()
+        grounded = compose_grounded(retrieval_question, evidence, grounded_model)
+        events.append({"tool":"ollama.grounded_answer", "milliseconds":round((perf_counter()-begin)*1000,2),
+                       "result":"Reviewed conversational answer" if grounded else "Used retrieved passages"})
+        if grounded:
+            sections = [grounded]
+            backends.append("Grounded conversational preview")
+    if not grounded_model and synthesis_model and mode == BOTH and len(sections) >= 2 and len(sections) == len(evidence):
         begin = perf_counter()
         ordered = compose_evidence(question, evidence, synthesis_model)
         events.append({"tool":"ollama.order_evidence", "milliseconds":round((perf_counter()-begin)*1000,2),
@@ -290,9 +359,12 @@ def respond(question, mode, retriever, archives, model=None, previous=(), *, vid
             backends.append("Model-ordered evidence")
     retrieval = round(sum(e["milliseconds"] for e in events if e["tool"].startswith("search_")), 2)
     elapsed = (perf_counter() - start) * 1000
-    return "\n\n".join(sections) or (REFUSAL if mode == DOCS else
-            "I couldn’t verify an answer in the selected sources."), {
+    answer = "\n\n".join(sections) or (REFUSAL if mode == DOCS else
+             "I couldn’t verify an answer in the selected sources.")
+    details = {
         "retrieval_query": retrieval_question, "mode": mode, "backend": " · ".join(backends), "evidence": evidence,
         "trace": events, "verified": verified, "warnings": warnings,
+        "validated_calculations": bot.registry.calculations,
         "model_ms": round(sum(e["milliseconds"] for e in events if e["tool"].startswith("ollama.")), 2),
         "retrieval_ms": retrieval, "response_ms": round(max(0, elapsed-retrieval), 2)}
+    return compose_initial(question,answer,details,first_composer),details

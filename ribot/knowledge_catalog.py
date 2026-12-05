@@ -125,6 +125,15 @@ class KnowledgeCatalog:
             row["current_letter"] = v.letter if row["connected"] else None
         return rows
 
+    def rename_drive(self, identity, label):
+        label = label.strip()
+        if not 1 <= len(label) <= 100 or any(ord(c) < 32 for c in label):
+            raise ValueError("Enter a drive name of 1 to 100 characters.")
+        with self.connect() as db:
+            changed = db.execute("UPDATE volumes SET name=? WHERE id=?", (label,identity))
+            if changed.rowcount != 1:
+                raise ValueError("This catalog drive is unavailable.")
+
     def scan(self, v, progress=None, stop=None, incremental=False):
         """Commit each directory together with its children and resume at the next pending directory."""
         start = time()

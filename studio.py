@@ -4,7 +4,9 @@ import json
 import os
 import re
 import sqlite3
+from html import escape
 from pathlib import Path
+from time import perf_counter
 
 import streamlit as st
 
@@ -12,9 +14,16 @@ from ribot.archive_catalog import Catalog
 from ribot.catalog_search import CatalogSearch
 from ribot.knowledge_catalog import KnowledgeCatalog
 from ribot.diagrams import SOLAR_SOURCE, diagram_tool, draw_diagram
+from ribot.classification import CATEGORIES, ClassificationStore, classify, saved_categories
+from ribot.relevance import CLAIM, friendly_answer, friendly_citation, friendly_drive, normalize
+from ribot.research_visuals import attach_illustration, attach_source_figures, local_illustration, place_source_figures
+from ribot.archive_directory import ArchiveDirectory
+from ribot.research_visuals import caption_allowed
 from ribot.desktop_edition import EDITION, RELEASE_FOLDER, runtime_folder
 from ribot.local_library import LibraryStore
 from ribot.local_model import LocalOllama, MODEL, PROFILES, RESEARCH_MODEL
+from ribot.offline_images import (METHODS, SCALES, enhanced_view, read_image, recommend, source_image,
+                                  suggested_profile, vector_view)
 from ribot.local_memory import ApprovedMemory
 from ribot.private_paths import private_path
 from ribot.subtitle_index import SubtitleIndex
@@ -180,6 +189,15 @@ def overview():
 
 def archive_manager():
     overview()
+    metadata_query=st.text_input("Search archive metadata",max_chars=140)
+    if metadata_query:
+        directory=ArchiveDirectory(catalog,enabled)
+        for row in directory.ranking(metadata_query):
+            state=directory.state(row)
+            st.text(f'{row.get("title") or row.get("filename")} · '
+                    f'{"Approved" if state["approved"] else "Not approved"} · '
+                    f'{"Connected" if state["connected"] else "Disconnected"} · '
+                    f'{"Index marker" if state["indexed"] else "Index unavailable"}')
     if catalog.warning:
         st.info(catalog.warning)
     for warning in issues:
@@ -219,18 +237,132 @@ def archive_manager():
             verify()
 
 
+def illustration_controls(image_path, metadata, key):
+    enlarged = st.toggle("Enlarge illustration", key=f"figure-size-{key}")
+    width = "stretch" if enlarged else 460
+    source = source_image(RUNTIME_FOLDER, metadata.get("original_id"), image_path)
+    dimensions = metadata.get("dimensions")
+    if dimensions:
+        st.caption(f'Archived {metadata["format"]} · {dimensions[0]} × {dimensions[1]} pixels')
+    if metadata.get("animated"):
+        st.caption("The preview shows the first archived frame.")
+    if recommend(dimensions, metadata.get("source_dimensions")):
+        try:
+            method_hint = suggested_profile(read_image(source))
+        except (OSError, ValueError):
+            method_hint = "Auto"
+        st.caption(f"Low-resolution archive image. Try 2× {method_hint} for inspection.")
+    try:
+        vector = vector_view(RUNTIME_FOLDER, source)
+    except (OSError, ValueError):
+        vector = None
+    views = ["Original", "Enhanced", "Side by side"]
+    if vector:
+        views.append("Vector trace")
+    mode = st.radio("Illustration view", views, key=f"figure-view-{key}", horizontal=True)
+    if mode == "Original":
+        st.image(str(image_path), width=width)
+        return
+    if mode == "Vector trace":
+        st.caption("Derived vector trace of the visible ink. Use the original for source evidence.")
+        st.image(vector.read_text(encoding="ascii"), width=width)
+        return
+    left, right = st.columns(2)
+    saved_scale = db.get("illustration_scale", SCALES[0])
+    saved_method = db.get("illustration_method", METHODS[0])
+    scale_key, method_key = f"scale-{key}", f"method-{key}"
+    scale = left.selectbox("Enhancement scale", SCALES, format_func=lambda value: f"{value}×", key=scale_key,
+                           index=SCALES.index(saved_scale) if saved_scale in SCALES else 0,
+                           on_change=lambda: db.set("illustration_scale", ss[scale_key]))
+    method = right.selectbox("Enhancement method", METHODS, key=method_key,
+                             index=METHODS.index(saved_method) if saved_method in METHODS else 0,
+                             on_change=lambda: db.set("illustration_method", ss[method_key]))
+    try:
+        derived = enhanced_view(RUNTIME_FOLDER, source, scale, method)
+    except (OSError, ValueError) as error:
+        st.text(str(error) if isinstance(error, ValueError) else "The local enhancement could not be created.")
+        st.image(str(image_path), width=width)
+        return
+    if mode == "Side by side":
+        original_column, enhanced_column = st.columns(2)
+        original_column.caption("Original archive image")
+        original_column.image(str(image_path), width=width)
+        enhanced_column.caption("Enhanced inspection copy")
+        enhanced_column.image(str(derived), width=width)
+    else:
+        st.caption("Enhanced inspection copy. Small or unreadable labels still require the original source.")
+        st.image(str(derived), width=width)
+
+
+def source_figure_view(originals, missing, turn_id):
+    for original in originals:
+        source="Original source table" if original.get("rows") else "Original source illustration"
+        st.caption(source)
+        for attribution in original["attributions"]:
+            st.text(f'{attribution["source"]} · {attribution["label"]}')
+            st.text(attribution["caption"] or attribution["label"])
+            if attribution["credit"]:
+                st.text(f'Credit · {attribution["credit"]}')
+            if attribution["license"]:
+                st.text(f'License · {attribution["license"]}')
+        if original.get("rows"):
+            st.table(original["rows"])
+        elif image_path := local_illustration(RUNTIME_FOLDER,original.get("id")):
+            illustration_controls(image_path, original, f'{turn_id}-{original["id"]}')
+        else:
+            st.caption("Couldn’t retrieve this illustration from the local cache.")
+    for item in missing:
+        st.text(f"Couldn’t retrieve the referenced original · {item}")
+
+
 def evidence_view(turn):
     details = turn["details"]
     st.caption(details["backend"])
+    if details.get("comparison"):
+        st.table(details["comparison"])
+    if details.get("related_source_figures") and not details.get("source_figures"):
+        with st.expander("Illustrations from the earlier answer"):
+            source_figure_view(details["related_source_figures"], [], turn["id"])
+    if details.get("visual_requested"):
+        visual = details.get("requested_illustration") or {}
+        image = local_illustration(RUNTIME_FOLDER,visual.get("id"))
+        if image:
+            illustration_controls(image, visual, f"requested-{turn['id']}")
+            st.text(f'{visual["caption"]} · {visual["source"]}')
+            if visual.get("credit"):
+                st.text(visual["credit"])
+            if visual.get("license"):
+                st.text(visual["license"])
+        if details.get("diagram_available"):
+            result = registry.dispatch({"name":"describe_diagram","input":{"kind":"solar_pv"}})
+            if result.output:
+                st.image(draw_diagram(result.output),width="stretch")
+                st.caption("Locally generated conceptual illustration. Source: U.S. Department of Energy.")
+        elif not image and not details.get("source_figures") and not details.get("unavailable_figures"):
+            st.caption("I didn’t find a suitable illustration in the available sources.")
     records = details.get("catalog_records", [])
     if records and video_catalog:
         active = video_catalog.catalog.available_video_ids(hit["record"] for hit in records)
         with st.expander("Video catalog results", expanded=True):
-            for hit in records:
+            show_all = len(records) > 3 and st.checkbox("Show additional video matches", key=f"videos-{turn['id']}")
+            for hit in records if show_all else records[:3]:
                 ready = hit["record"] in active
                 st.text(f'{hit["title"]} · {hit["drive"]} · {"Connected" if ready else "Reconnect this drive"}')
-                st.code(hit["path"], language=None)
-                st.text("Metadata match · " + ", ".join(hit["matches"]))
+                saved = saved_categories(hit["record"])
+                labels = saved[0] if saved else classify(hit["title"], str(Path(hit["path"]).parent))[0]
+                st.text("Unverified video lead · " + ", ".join(labels))
+                if CLAIM.search(normalize(hit["title"])):
+                    st.caption("Claim in the title. Its supporting content has not been verified.")
+                if st.checkbox("Technical details", key=f'video-details-{turn["id"]}-{hit["record"]}'):
+                    st.code(hit["path"], language=None)
+                    st.text("Metadata match · " + ", ".join(hit["matches"]))
+                    chosen = st.multiselect("Category override", CATEGORIES,
+                                            default=labels if saved and saved[2]=="manual" else [],
+                                            key=f'categories-{turn["id"]}-{hit["record"]}',
+                                            help="Clear the selection and save to restore the inferred categories.")
+                    if st.button("Save categories", key=f'save-categories-{turn["id"]}-{hit["record"]}'):
+                        ClassificationStore().override(hit["record"],chosen)
+                        st.rerun()
                 if st.button("Play local video", key=f'catalog-{turn["id"]}-{hit["record"]}', disabled=not ready):
                     try:
                         os.startfile(video_catalog.catalog.playback_path(hit["record"]))
@@ -240,15 +372,17 @@ def evidence_view(turn):
     ready_subtitles = (video_catalog.catalog.available_video_ids(hit["video"] for hit in subtitles)
                        if subtitles and video_catalog else set())
     player = installed_player() if subtitles else None
-    for index, hit in enumerate(subtitles):
+    all_subtitles = len(subtitles) > 3 and st.checkbox("Show additional subtitle matches", key=f"subtitles-{turn['id']}")
+    for index, hit in enumerate(subtitles if all_subtitles else subtitles[:3]):
         with st.expander(f'Video subtitle · {plain_label(hit["title"])}'):
             def timestamp(milliseconds):
                 minutes, seconds = divmod(milliseconds//1000,60)
                 return f"{minutes:02d}:{seconds:02d}"
             st.text(f'{hit["drive"]} · {timestamp(hit["begin_ms"])} to {timestamp(hit["end_ms"])}')
-            st.text(hit["caption"])
-            st.code(hit["path"],language=None)
             st.text(hit["text"])
+            if st.checkbox("Technical details", key=f'caption-details-{turn["id"]}-{index}'):
+                st.text(hit["caption"])
+                st.code(hit["path"],language=None)
             connected = hit["video"] in ready_subtitles
             if not connected:
                 st.caption(f'Reconnect {hit["drive"]} for playback.')
@@ -279,7 +413,8 @@ def evidence_view(turn):
                     if db.get("illustrations", True) and st.button(
                             "Show source illustration", key=f"visual-{turn['id']}-{index}"):
                         with st.spinner("Looking for a relevant image in the cited article…"):
-                            visual = archives.visual(hit)
+                            visual = archives.visual(hit,caption_filter=lambda cap:caption_allowed(
+                                cap,details["visual_query"],details.get("research_topic", ""))) if details.get("visual_query") else archives.visual(hit)
                         if visual:
                             st.image(visual["png"], width=460)
                             st.text(visual["caption"])
@@ -297,9 +432,10 @@ def evidence_view(turn):
                         except FAILURES:
                             st.warning("Reconnect and enable the cited archive to open this article.")
                 else:
+                    st.text(friendly_citation(hit))
                     st.text(f'{hit["source_filename"]} · {hit["chunk_id"]}')
                     st.text(hit["text"])
-                    if hit["chunk_id"] == SOLAR_SOURCE and db.get("illustrations", True):
+                    if hit["chunk_id"] == SOLAR_SOURCE and db.get("illustrations", True) and not details.get("visual_requested"):
                         result = registry.dispatch({"name": "describe_diagram", "input": {"kind": "solar_pv"}})
                         if result.output:
                             st.image(draw_diagram(result.output), width="stretch")
@@ -313,11 +449,15 @@ def evidence_view(turn):
             st.caption(f'Local model calls {details["model_ms"]:.0f} ms')
         for event in details["trace"]:
             st.text(f'{event["tool"]} · {event["result"]} · {event["milliseconds"]:.0f} ms')
+    if details.get("interpretation"):
+        with st.expander("How RIBOT interpreted your question"):
+            st.json(details["interpretation"])
 
 
 def chat_view():
     turns = db.turns(ss.chat) if ss.chat else []
-    modes = [DOCS] + ([ZIM] if paths and program else []) + ([BOTH] if ss.verified or (IS_EDITION and paths and program) else [])
+    combined = bool(enabled and (IS_EDITION or (paths and program)))
+    modes = [DOCS] + ([ZIM] if paths and program else []) + ([BOTH] if combined or ss.verified else [])
     if video_catalog:
         modes.append(VIDEOS)
     if subtitle_search:
@@ -368,26 +508,60 @@ def chat_view():
             with st.chat_message("user"):
                 st.text(turn["question"])
             with st.chat_message("assistant", avatar=ICON):
-                st.text(turn["answer"])
+                answer=friendly_answer(turn["answer"], turn["details"])
+                for passage, originals, missing in place_source_figures(answer, turn["details"]):
+                    if passage:
+                        if turn["details"].get("composition",{}).get("accepted"):
+                            st.markdown(escape(passage,quote=False).replace("[",r"\["))
+                        else:
+                            st.text(passage)
+                    if originals or missing:
+                        with st.container(border=True):
+                            source_figure_view(originals,missing,turn["id"])
                 evidence_view(turn)
     if example_mode:
         ss.source = example_mode
     if ss.get("source") not in modes:
-        ss.source = DOCS
-    mode = st.selectbox("Knowledge sources", modes, key="source")
+        preferred = db.get("knowledge_mode", BOTH)
+        ss.source = preferred if preferred in modes else DOCS
+    st.caption(f"{profile} mode · {model.model if model else 'simulated evidence checks'}")
+    mode = st.selectbox("Knowledge sources", modes, key="source",on_change=lambda:db.set("knowledge_mode",ss.source))
     if mode in (ZIM, BOTH):
-        st.caption("Ask “What is …?” or “Find articles about …” to look up an archive subject.")
+        st.caption("Ask about a subject or follow up with a request for more detail or an illustration.")
+        if mode == BOTH and not (paths and program):
+            st.caption("Archives are unavailable. I’ll use the available curated documents.")
     typed = st.chat_input("Ask RIBOT", max_chars=600)
     if question or typed:
         original = question or typed
-        research = (LocalOllama(profile="Detailed", model=RESEARCH_MODEL)
-                    if model and profile in ("Detailed", "Auto") and db.get("evidence_ordering", False)
+        grounded_enabled = db.get("grounded_conversational", False)
+        research = (LocalOllama(timeout=8,profile="Detailed", model=RESEARCH_MODEL)
+                    if model and profile in ("Detailed", "Auto") and (db.get("evidence_ordering", False) or grounded_enabled)
                     else None)
+        transformation_model = (LocalOllama(timeout=22,profile="Detailed", model=RESEARCH_MODEL)
+                                if research and grounded_enabled else None)
         with st.spinner("Checking local sources…"):
             answer, details = respond(original, mode, library(), archives, model, turns,
                                       video_catalog=video_catalog, subtitle_index=subtitle_search,
                                       memory=memory, rewrite_mode=db.get("rewrite_mode","deterministic"),
-                                      synthesis_model=research)
+                                      synthesis_model=research, grounded_model=research if grounded_enabled else None,
+                                      research_engine=True, transformation_model=transformation_model)
+            if not db.get("illustrations",True):
+                details.pop("source_figures", None)
+                details.pop("related_source_figures", None)
+            if db.get("illustrations",True) and not details.get("reused_evidence"):
+                figure_start=perf_counter()
+                originals,missing=attach_source_figures(details,archives,RUNTIME_FOLDER)
+                if originals or missing:
+                    details["source_figures"],details["unavailable_figures"]=originals,missing
+                    details["trace"].append({"tool":"resolve_source_figures","milliseconds":round((perf_counter()-figure_start)*1000,2),
+                                             "result":f"{len(originals)} original resources · {len(missing)} unavailable references"})
+            if (db.get("illustrations",True) and details.get("visual_requested") and
+                    not details.get("reused_evidence") and
+                    not (details.get("source_figures") or details.get("unavailable_figures"))):
+                visual_start = perf_counter()
+                details["requested_illustration"] = attach_illustration(details,archives,RUNTIME_FOLDER)
+                details["trace"].append({"tool":"find_source_illustration","milliseconds":round((perf_counter()-visual_start)*1000,2),
+                                         "result":"Local archive image" if details["requested_illustration"] else "No matching archive image"})
             try:
                 ss.chat = db.append(ss.chat, original, answer, details)
             except (ValueError, sqlite3.Error) as exc:
@@ -442,9 +616,20 @@ else:
         overview()
         if video_catalog:
             st.subheader("Catalog drives")
-            for drive in video_catalog.catalog.volume_status():
+            catalog_drives = video_catalog.catalog.volume_status()
+            for drive in catalog_drives:
                 available = f'Connected · {drive["current_letter"]}:' if drive["connected"] else "Disconnected"
-                st.text(f'{drive["name"]} · {available}')
+                st.text(f'{friendly_drive(drive)} · {available}')
+            if catalog_drives:
+                labels = {drive["id"]:friendly_drive(drive) for drive in catalog_drives}
+                selected = st.selectbox("Drive to rename", list(labels), format_func=labels.get)
+                name = st.text_input("Friendly drive name", labels[selected], key=f"drive-label-{selected}", max_chars=100)
+                if st.button("Save drive name"):
+                    try:
+                        video_catalog.catalog.rename_drive(selected,name)
+                        st.rerun()
+                    except ValueError as error:
+                        st.error(str(error))
         st.subheader("Curated documents")
         for filename in library().sources():
             st.text(filename)
@@ -502,6 +687,11 @@ else:
                                help="Experimental in Detailed and Auto. Cited passages keep their original wording.")
         if ordering != db.get("evidence_ordering", False):
             db.set("evidence_ordering", ordering)
+            st.rerun()
+        grounded = st.checkbox("Experimental grounded conversational answers", value=db.get("grounded_conversational", False),
+                               help="In Detailed or Auto, the local model can organize related sections. Original passages stay intact.")
+        if grounded != db.get("grounded_conversational", False):
+            db.set("grounded_conversational", grounded)
             st.rerun()
         illustrations = st.checkbox("Show illustrations", value=db.get("illustrations", True))
         if illustrations != db.get("illustrations", True):

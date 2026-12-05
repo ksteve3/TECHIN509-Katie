@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5 Conversational Research Preview · December 5, 2026
+
+- I added automatic spelling correction and structured interpretation of subject, audience, depth, format, and follow-up intent.
+- I reused cited passages for successive transformations and added opt-in grounded composition for initial research answers. I kept sentence-level repair, missing-information notices, extractive fallback, and the safety rules.
+- I added inline original archive figures, multipart matching, missing-figure notices, and original or enhanced inspection views with 2× and 4× scaling.
+- I preserved Kiwix retrieval, private conversation history, approved memory, Nomic title suggestions, timestamped subtitle evidence, and validated offline tools.
+- My guarded suite passed **361 tests** with zero external network attempts at the development checkpoint. My real local rehearsal recovered Figures 1 and 1B, reformatted an earlier answer as a cited table without a new search, shortened a solar answer without a new search, and calculated 120 US gallons for four people over thirty days. [Measurements and limitations](docs/RIBOT_2_5_ARCHITECTURE.md#verification-and-limits)
+
 ## 2.3 Intelligence Edition · Local preview, December 4, 2026
 
 - I prepared a separate one-click Windows edition with the existing forest-green interface, visible local model selection, drive statuses, and an offline solar diagram. I verified the 224-test recovery checkpoint before packaging the desktop runtime.

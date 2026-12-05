@@ -1,8 +1,10 @@
 # RIBOT
 
-I began RIBOT as my TECHIN 509 offline preparedness assistant. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) to Canvas. My 2.0 preview added persistent history and Kiwix retrieval. Version 2.1 added archive illustrations, and 2.2 added the persistent knowledge catalog. RIBOT 2.3 Intelligence Edition adds subtitle search, optional semantic suggestions, explicit memory approvals, and the optional 9B research profile. The original coursework entry point and demo documentation are below.
+I built RIBOT to find practical information when the internet is unavailable. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) as my TECHIN 509 Assignment 5. RIBOT 2.3 Intelligence Edition is my stable Windows desktop release. **RIBOT 2.5 Conversational Research Preview** adds cited initial answers and follow-ups, automatic spelling correction, more focused article research, and inline original figures with optional offline enhancement.
 
-[Offline desktop setup](docs/OFFLINE_DESKTOP.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+[Preview setup and launch](docs/OFFLINE_DESKTOP.md) · [Architecture and verification](docs/RIBOT_2_5_ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+
+The preview uses local Ollama and my approved Kiwix sources. I can search an existing media catalog, use Nomic for semantic title suggestions, inspect timestamped subtitle evidence, and run offline tools such as the cited water calculator. The publication candidate was checked against **361 guarded regression tests**. The architecture guide separates regression coverage, real-model measurements, and known limits.
 
 ## Assignment 5 local demonstration
 

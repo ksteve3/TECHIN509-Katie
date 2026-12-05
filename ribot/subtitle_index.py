@@ -7,6 +7,8 @@ from contextlib import closing
 from pathlib import PurePosixPath
 
 from .catalog_search import words
+from .classification import saved_categories
+from .relevance import contains_phrase, educational_terms, entertainment, friendly_drive, normalize
 from .knowledge_catalog import ensure_local_path
 from .private_paths import private_path
 from .tool_registry import TEXT, ValidatedTool, array, integer, object_schema
@@ -164,13 +166,24 @@ class SubtitleIndex:
                             total["cues"]+=count
         return total
 
-    def search(self,catalog,query,limit=6):
+    def search(self,catalog,query,limit=6, educational=False):
+        scope, separator, scoped_query = query.partition(":")
+        entire = separator and scope.casefold().strip() in {"entire library", "all library", "find subtitles for entire library"}
+        if entire:
+            query, educational = scoped_query.strip(), False
         terms=[w for w in words(query) if w not in {
             "find","search","transcripts","transcript","subtitles","subtitle","video","footage","where","the",
             "is","of","a","an","in","it","mentions","about","for","what","does","say","part","explains","presenter","and","please"}]
         if not terms:
             return []
-        pattern=" OR ".join('"'+w+'"' for w in terms[:10])
+        if entertainment(query):
+            return self._find_show(catalog, query, limit)
+        phrases = () if entire else educational_terms(" ".join(terms))
+        if educational and not phrases:
+            phrases = (" ".join(terms),) if len(terms) >= 2 else ()
+            if not phrases:
+                return []
+        pattern=" OR ".join('"'+w+'"' for w in (phrases or terms[:10]))
         with closing(self.connect()) as db:
             matches=db.execute("""SELECT s.video,s.caption,c.begin_ms,c.end_ms,c.text FROM cue_search
               JOIN cues c ON c.id=cue_search.rowid JOIN sources s ON s.id=c.source
@@ -179,21 +192,44 @@ class SubtitleIndex:
         for item in matches:
             (additional if item["video"] in seen else first).append(item)
             seen.add(item["video"])
+        return self._enrich(catalog, first + additional, limit, phrases)
+
+    def _find_show(self, catalog, query, limit):
+        title = next((name for name in ("game of thrones", "breaking bad", "dexter")
+                      if contains_phrase(query,(name,))), normalize(query))
+        with catalog.connect() as db:
+            records = [r[0] for r in db.execute("""SELECT id FROM files WHERE kind='video' AND missing=0
+                AND instr(lower(json_extract(metadata,'$.title')),?)>0 ORDER BY id LIMIT 20""",(title,))]
+        matches = []
+        with closing(self.connect()) as db:
+            for record in records:
+                cue = db.execute("""SELECT s.video,s.caption,c.begin_ms,c.end_ms,c.text FROM sources s
+                    JOIN cues c ON c.source=s.id WHERE s.video=? ORDER BY c.begin_ms LIMIT 1""",(record,)).fetchone()
+                if cue:
+                    matches.append(cue)
+        return self._enrich(catalog,matches,limit)
+
+    def _enrich(self,catalog,matches,limit,phrases=()):
         result=[]
         with catalog.connect() as db:
-            for item in first + additional:
-                video=db.execute("""SELECT f.relative,f.metadata,v.name FROM files f JOIN volumes v ON v.id=f.volume
+            for item in matches:
+                video=db.execute("""SELECT f.relative,f.metadata,v.name,v.label,v.id FROM files f JOIN volumes v ON v.id=f.volume
                      WHERE f.id=? AND f.kind='video' AND f.missing=0""",(item["video"],)).fetchone()
                 if video:
                     meta=json.loads(video["metadata"])
-                    result.append(dict(item)|{"title":meta["title"],"drive":video["name"],"path":video["relative"]})
+                    if phrases and (entertainment(meta["title"]+" "+video["relative"]) or
+                                    "Entertainment" in (saved_categories(item["video"]) or ([],))[0] or
+                                    not contains_phrase(meta["title"],phrases) or
+                                    not contains_phrase(item["text"],phrases)):
+                        continue
+                    result.append(dict(item)|{"title":meta["title"],"drive":friendly_drive(dict(video)),"path":video["relative"]})
                     if len(result) == limit:
                         break
         return result
 
-    def tool(self,catalog):
+    def tool(self,catalog,educational=False):
         def run(query,limit=6):
-            return {"hits":self.search(catalog,query,limit)}
+            return {"hits":self.search(catalog,query,limit,educational=educational)}
         return ValidatedTool("search_video_subtitles","Find timestamped evidence in locally indexed subtitle text.",
             object_schema({"query":{"type":"string","minLength":1,"maxLength":240},
                            "limit":integer(15)},["query"]),run,object_schema({"hits":array(object_schema({

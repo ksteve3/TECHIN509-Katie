@@ -64,6 +64,8 @@ def valid(value, schema):
         )
     if kind == "integer":
         return type(value) is int and schema["minimum"] <= value <= schema["maximum"]
+    if kind == "boolean":
+        return type(value) is bool
     if kind == "number":
         return type(value) in (int, float) and -1 <= value <= 1 and isfinite(value)
     return False

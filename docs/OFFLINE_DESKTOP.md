@@ -1,5 +1,30 @@
 # Offline desktop setup
 
+## RIBOT 2.5 Conversational Research Preview
+
+I run the preview directly from the publication worktree in a new local profile. My regular RIBOT 2.3 shortcut and its profile remain available for fallback. On Windows I use an existing Python environment with the repository dependencies and Pillow, Chrome for the standalone window, and a local Ollama service with `qwen3.5:2b` and optionally `qwen3.5:9b-q4_K_M` already installed. I make sure my virtual environment is active in the shell for the example below.
+
+```powershell
+# Run in PowerShell from the checkout root with the intended virtual environment active.
+$ribotLocal = $env:LOCALAPPDATA
+$ribotPreview = Join-Path $ribotLocal 'RIBOT-Preview-2-5'
+try {
+    $env:LOCALAPPDATA = $ribotPreview
+    $env:RIBOT_COMPOSER = '1'
+    python -B .\desktop\launcher.pyw
+} finally {
+    $env:LOCALAPPDATA = $ribotLocal
+}
+```
+
+I close the dedicated app window to stop its owned server. For a terminal-driven browser preview I can use `python -B .\desktop\launcher.pyw --serve 8767` in the same profile if the port is free. That route expects `RIBOT_DESKTOP_BACKEND=ollama` for real local-model use. I open `http://127.0.0.1:8767` and stop only that terminal with Ctrl+C.
+
+I choose **Combined knowledge** and **Detailed**, then enable **Experimental grounded conversational answers** and **Show illustrations** in Settings. I set up optional archives by adapting [the example inventory](examples/zim-library.example.json) under the selected profile's local `RIBOT` folder, outside the checkout. I approve individual archives in **Archive manager**. Existing external files can stay in place. The curated sources and calculator work without Kiwix. Nomic title suggestions require the local embedding model and an existing or intentionally built index. [Knowledge catalog setup](KNOWLEDGE_CATALOG.md)
+
+The launcher restricts its application services to loopback and disables Streamlit usage reporting. The standalone launcher leaves the existing desktop shortcut alone. [Architecture and limits](RIBOT_2_5_ARCHITECTURE.md)
+
+## Coursework and RIBOT 2.3
+
 I keep Assignment 5 available through `app.py`. RIBOT 2.3 Intelligence Edition runs `studio.py` with its bundled forest-green theme and icon. On Windows the launcher needs an existing Python environment, Streamlit, Pillow, and Chrome. I can install Ollama and its models in advance. The simulated backend is available when the local language model is unavailable.
 
 From PowerShell in the repository root, I start the experimental app with:
