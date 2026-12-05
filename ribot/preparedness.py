@@ -68,14 +68,19 @@ def build_library(root=ROOT):
     return Retriever(store, embed_fn=fallback_embed)
 
 
-def matching_sections(question):
-    """Require one supported intent and reject known requests beyond the library."""
+def eligible_sections(question):
+    """Return sections whose reviewed topic and request constraints both match."""
     if OUT_OF_SCOPE.search(question) or question.count("?") > 1:
         return set()
-    matches = {
+    return {
         section for section, topic, request in INTENTS
         if re.search(topic, question, re.I) and re.search(request, question, re.I)
     }
+
+
+def matching_sections(question):
+    """Require one supported intent and reject known requests beyond the library."""
+    matches = eligible_sections(question)
     for preferred, overlapping in (
         ("cdc_emergency_water.md:1", "cdc_emergency_water.md:0"),
         ("fema_emergency_lighting.md:1", "fema_emergency_lighting.md:0"),

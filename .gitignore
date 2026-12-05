@@ -36,3 +36,14 @@ data/my_docs/
 /conversations/
 ribot-conversation*.json
 *.jsonl
+
+# Private offline library and experimental runtime output
+zim-library-*.json
+*.zim
+*.zimaa
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+!docs/examples/zim-library.example.json

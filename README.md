@@ -1,8 +1,60 @@
-# `rag-starter` — the HMSTI 509 personal-assistant spine
+# RIBOT
+
+I built RIBOT to find practical information when the internet is unavailable. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) as my TECHIN 509 Assignment 5. RIBOT 2.3 Intelligence Edition is my stable Windows desktop release. **RIBOT 2.5 Conversational Research Preview** adds cited initial answers and follow-ups, automatic spelling correction, more focused article research, and inline original figures with optional offline enhancement. The retrieval update also lets me describe an unfamiliar device in ordinary language, then follow up using its cited article.
+
+[Preview setup and launch](docs/OFFLINE_DESKTOP.md) · [Architecture and verification](docs/RIBOT_2_5_ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+
+## What I can do offline
+
+- Ask an initial research question or rework an earlier answer. RIBOT interprets informal wording, spelling, audience, depth and format. A follow-up can reuse the previous evidence while retaining the citations.
+- Search curated references and approved ZIM articles. Retrieval-augmented generation (RAG) gives relevant passages to local Qwen before it writes an answer. Qwen 3.5 2B handles lighter modes. The experimental Detailed composer uses Qwen 3.5 9B and can repair individual sentences. If checks fail, I can still read the source passages.
+- Search a media catalog with keywords or optional Nomic semantic title suggestions. I can inspect timestamped subtitle evidence even if the original video drive is disconnected. Playback requires the file.
+- Keep conversation history locally and save preferences through explicit memory approvals. Use the validated water calculator, source listing, and diagram tool without a cloud account.
+- Inspect original archived illustrations next to the relevant explanation. The preview offers 2× and 4× local enhancement while preserving the original.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Standalone window and Streamlit"] --> B["Interpret question and select a route"]
+    B --> C["Curated references or approved Kiwix archives"]
+    B --> D["SQLite catalog, Nomic titles and subtitle search"]
+    B --> E["Retain prior evidence and local context"]
+    C --> F["Local Ollama and Qwen composer"]
+    D --> I["Video leads and timestamped evidence"]
+    B --> J["Validated offline calculator"]
+    E --> F
+    F --> G["Check citations and conditions, repair flagged sentences"]
+    G --> H["Cited answer with original figures, or source excerpts"]
+```
+
+## Verified library coverage
+
+| Resource | What I verified |
+| --- | --- |
+| ZIM inventory | **1,173 archives**, about **2.345 TB** of inventoried content. |
+| ZIM content lookup | **Two approved archives** in the verified profile. An inventory entry alone gives no full-text access. |
+| Media catalog | **32,209 video-format records**, with **30,577 distinct indexed titles**. Title matches help locate resources. |
+| Subtitle evidence | **59,983 timestamped cues** from **82 video sources** with existing subtitles. |
+
+## Run the preview
+
+For the standalone Windows window I use Python with Streamlit and Pillow, Chrome, and local Ollama with the required model already available. Kiwix and the media catalog are optional. Once the software and model files are available, the preview runs locally. The setup guide includes a clean-profile launch, a sanitized archive template, and instructions for connecting a different library. [Reproduce the preview](docs/OFFLINE_DESKTOP.md)
+
+## Development and verification
+
+| Stage | Milestone |
+| --- | --- |
+| 1.0 · Assignment 5 | ChatBot, cited document retrieval, refusals and typed tools, **159 tests**. |
+| 2.0–2.2 | Local history and archives, offline illustrations, a persistent drive catalog. |
+| 2.3 · Stable desktop | Subtitle search, approved memory, Nomic title suggestions and a 9B research profile, **224 tests**. |
+| 2.4–2.5 · Research preview | Better follow-up interpretation, numbered original figures and local image enhancement. Claude Code's independent review and composer checkpoint reached **350 tests**. |
+| 2.5 · Conversational research | Codex extended composition to initial answers and strengthened follow-up, format and condition checks, **361 tests**. |
+| 2.5 · Descriptive retrieval | Bounded local query expansion, on-demand article chunks, optional Nomic passage reranking and direct article follow-ups, **366 tests**. |
+
+The retrieval update passed **366 guarded tests with zero external network attempts**. In my local Ollama and Kiwix rehearsal, RIBOT identified a hydraulic ram pump from a description in 10.9 seconds and retrieved the operating passage and original figures on follow-up in 12.3 seconds. The simplification fell back to cited excerpts, and two other questions lacked sufficient archive evidence. [Measurements and limitations](docs/RIBOT_2_5_ARCHITECTURE.md#descriptive-retrieval-rehearsal)
 
 ## Assignment 5 local demonstration
-
-Before launching for the first time, I create a virtual environment and install the project dependencies with `python -m venv .venv` and `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. I can run in Simulated FakeLLM mode after that setup. For real local inference I also install Ollama and download `qwen3.5:2b` while online.
 
 I run **RIBOT — Offline Knowledge Assistant** from this worktree. My demo uses
 approved preparedness summaries and a separate CDC water-storage reference.

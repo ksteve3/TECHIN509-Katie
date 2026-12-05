@@ -7,3 +7,14 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"
+[theme]
+base = "dark"
+primaryColor = "#A8D3B6"
+backgroundColor = "#171C1A"
+secondaryBackgroundColor = "#223A31"
+textColor = "#ECF2EB"
+font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#142C22"
+secondaryBackgroundColor = "#234235"

@@ -1,5 +1,8 @@
 """Local Streamlit entry point for the RIBOT Assignment 5 demo."""
 
+import os
+from pathlib import Path
+
 import streamlit as st
 
 from ribot.final_chat import MAX_QUESTION, PreparednessChatBot
@@ -7,7 +10,8 @@ from ribot.local_model import LocalOllama, MODEL
 from ribot.preparedness import build_library
 from ribot.water_supply import MAX_DAYS, MAX_PEOPLE
 
-st.set_page_config(page_title="RIBOT — Offline Knowledge Assistant", layout="centered")
+st.set_page_config(page_title="RIBOT — Offline Knowledge Assistant", layout="centered",
+                   page_icon=str(Path(__file__).parent / "desktop" / "robot.png"))
 st.title("RIBOT")
 st.subheader("Offline Knowledge Assistant")
 st.caption("Emergency preparedness and practical skills from a reviewed local library.")
@@ -15,7 +19,12 @@ st.caption("Please keep sensitive personal information out of the chat.")
 
 OLLAMA = f"Local Ollama ({MODEL})"
 FAKE = "Simulated FakeLLM (no model server)"
-mode = st.sidebar.radio("AI backend", (OLLAMA, FAKE))
+startup = os.environ.get("RIBOT_DESKTOP_BACKEND")
+st.sidebar.image(str(Path(__file__).parent / "desktop" / "robot.png"), width=52)
+st.sidebar.header("RIBOT")
+mode = st.sidebar.radio("AI backend", (OLLAMA, FAKE), index=int(startup == "fake"))
+st.sidebar.caption("Offline processing · Local documents")
+
 
 
 @st.cache_resource
@@ -27,7 +36,11 @@ if "bot" not in st.session_state:
     st.session_state.bot = PreparednessChatBot(library())
     st.session_state.local_model = LocalOllama()
     st.session_state.evidence = {}
-    st.session_state.model_status = "Model availability unchecked."
+    st.session_state.model_status = (
+        f"{MODEL} was available at startup." if startup == "ollama"
+        else "Local model unavailable at startup." if startup == "fake"
+        else "Model availability unchecked."
+    )
 
 bot = st.session_state.bot
 bot.local_model = st.session_state.local_model if mode == OLLAMA else None
@@ -40,6 +53,8 @@ if mode == OLLAMA:
         )
     st.sidebar.caption(st.session_state.model_status)
 else:
+    if startup == "fake":
+        st.sidebar.caption(f"{MODEL} was unavailable at startup.")
     st.sidebar.caption("Simulated mode uses deterministic evidence selection.")
 
 with st.sidebar.expander("Local knowledge library"):
@@ -107,3 +122,8 @@ if bot.logger.turns:
         "Export conversation", bot.export_bytes(), "ribot-conversation.json",
         mime="application/json", on_click="ignore",
     )
+
+if startup and "desktop_rendered" not in st.session_state:
+    st.session_state.desktop_rendered = True
+    marker = Path(os.environ["LOCALAPPDATA"]) / "RIBOT/desktop/rendered.pid"
+    marker.write_text(str(os.getpid()), encoding="ascii")
