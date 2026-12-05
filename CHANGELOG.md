@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5 Retrieval Preview · December 5, 2026
+
+- I added bounded local query expansion for descriptions, verified candidate names against source passages, and reused the cited archive article for contextual follow-ups.
+- I added on-demand overlapping sentence windows, adjacent context, a bounded in-memory article cache and optional local Nomic passage reranking.
+- I verified 366 guarded tests with zero external network attempts. The real archive rehearsal named the ram pump and resolved its figures. Simplification fell back to excerpts, and two questions had insufficient source evidence. [Architecture and measured results](docs/RIBOT_2_5_ARCHITECTURE.md#descriptive-retrieval-rehearsal)
+
 ## 2.5 Conversational Research Preview · December 5, 2026
 
 - I added automatic spelling correction and structured interpretation of subject, audience, depth, format, and follow-up intent.

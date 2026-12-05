@@ -8,6 +8,28 @@
 - **Offline sources and tools.** Approved indexed ZIM archives are read in place via Kiwix. Local SQLite stores the catalog, subtitle cues, conversations and explicit memory approvals. Nomic embeddings help rank relevant video titles by meaning. A title is a lead. A timestamped subtitle can provide supporting evidence. A disconnected drive can still appear in catalog search; playback needs the original file. The validated water calculator and curated search work offline without external archives.
 - **Original figures.** `source_figures.py`, `research_visuals.py`, and `offline_images.py` match original numbered figures to their passages, select available same-archive variants, retain attribution, and separate the archived bytes from 2× and 4× Pillow inspection copies. Missing figures are called out. Generated conceptual diagrams and eligible vector traces are labeled separately.
 
+## Descriptive query and article retrieval
+
+1. I use the existing local Qwen interpreter to suggest distinct article names, synonyms and search terms when I describe a concept without naming it. RIBOT validates the suggestions and searches for up to four terms across the approved archives within its research budget. A compact lexical query remains available when model interpretation fails. A suggestion guides retrieval and needs supporting archive text before it can appear as an answer.
+2. The Kiwix index surfaces candidate articles. I fetch the article on demand, retain its title and section paths, and make overlapping text windows from paragraphs and complete sentences. Adjacent passages under the same heading can keep an operating condition with its explanation. Chunking retains the figure-reference text and article location for the existing citation and image resolver.
+3. Lexical scores rank passage candidates. With the semantic option enabled, Nomic uses one bounded loopback call to rerank up to eight candidates. The leading lexical passage and strong operating evidence retain priority. I use Nomic for ranking only. If it is unavailable, lexical ranking proceeds.
+4. I keep a bounded 24-entry in-memory cache of parsed article sections keyed by the archive, article and backing-file metadata. RIBOT verifies the local file before reuse. The source archives are read in place. I do not need a full-library chunk or embedding index.
+5. A contextual operating question can reopen the previously cited approved article directly. For a rewrite such as “Explain it in simpler terms,” I reuse the retained evidence. The same claim checks, essential conditions, inline figures and extractive fallback apply.
+
+## Descriptive retrieval rehearsal
+
+I ran this five-question sequence with existing local Ollama models and two approved Kiwix archives. The timings are single-run wall times and include applicable figure resolution. The naming and paper-towel timings are from a targeted rerun on the final candidate.
+
+| Question | Observed result | Time |
+| --- | --- | ---: |
+| What do you call the device that pumps water uphill without electricity? | Named a hydraulic ram pump, cited Appropedia and retained the need for a water source above the pump. | 10.88 s |
+| How does it work? | Opened the already-cited article and showed extractive operating passages with Figures 1 and 1B after the generated wording failed validation. | 12.32 s |
+| Explain it in simpler terms. | Reused three passages without an archive search. The rewrite failed validation and RIBOT displayed cited excerpts. | 20.16 s |
+| What is it called when water climbs up a paper towel? | Hypothesized capillary action internally and withheld an answer when the retrieved evidence could not support the example. | 8.71 s |
+| Why do plants bend toward sunlight? | Hypothesized phototropism internally and reported insufficient supporting evidence. | 2.97 s |
+
+The retrieval checkpoint passed 366 guarded tests, including five new regressions for query expansion, evidence filtering, chunk boundaries and neighboring context. Both the guarded suite and live rehearsal recorded zero external network attempts. These tests cover a small set of descriptions. Article coverage depends on the approved archives, and heuristic matching can miss supporting passages or misread a condition. Longer follow-up generation can still reach the existing validation and repair limits.
+
 ## Verification and limits
 
 I ran the 361-test guarded suite with FakeLLM and fake embeddings, allowing only loopback connections. It passed with **zero external network attempts**. The following single-run rehearsal used the real local Ollama models and approved archive setup. The timings include applicable retrieval and figure resolution.

@@ -1,6 +1,6 @@
 # RIBOT
 
-I built RIBOT to find practical information when the internet is unavailable. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) as my TECHIN 509 Assignment 5. RIBOT 2.3 Intelligence Edition is my stable Windows desktop release. **RIBOT 2.5 Conversational Research Preview** adds cited initial answers and follow-ups, automatic spelling correction, more focused article research, and inline original figures with optional offline enhancement.
+I built RIBOT to find practical information when the internet is unavailable. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) as my TECHIN 509 Assignment 5. RIBOT 2.3 Intelligence Edition is my stable Windows desktop release. **RIBOT 2.5 Conversational Research Preview** adds cited initial answers and follow-ups, automatic spelling correction, more focused article research, and inline original figures with optional offline enhancement. The retrieval update also lets me describe an unfamiliar device in ordinary language, then follow up using its cited article.
 
 [Preview setup and launch](docs/OFFLINE_DESKTOP.md) · [Architecture and verification](docs/RIBOT_2_5_ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
@@ -50,8 +50,9 @@ For the standalone Windows window I use Python with Streamlit and Pillow, Chrome
 | 2.3 · Stable desktop | Subtitle search, approved memory, Nomic title suggestions and a 9B research profile, **224 tests**. |
 | 2.4–2.5 · Research preview | Better follow-up interpretation, numbered original figures and local image enhancement. Claude Code's independent review and composer checkpoint reached **350 tests**. |
 | 2.5 · Conversational research | Codex extended composition to initial answers and strengthened follow-up, format and condition checks, **361 tests**. |
+| 2.5 · Descriptive retrieval | Bounded local query expansion, on-demand article chunks, optional Nomic passage reranking and direct article follow-ups, **366 tests**. |
 
-The guarded suite passed **361 tests with zero external network attempts**. A separate local Ollama and Kiwix rehearsal verified five demonstration prompts. The checks are heuristic, and some exact formatting requests still fall back to excerpts when a rewrite misses essential conditions. The sealed evaluation remains unrun. Regression coverage does not establish factual accuracy. [Rehearsal, benchmarks and limitations](docs/RIBOT_2_5_ARCHITECTURE.md#verification-and-limits)
+The retrieval update passed **366 guarded tests with zero external network attempts**. In my local Ollama and Kiwix rehearsal, RIBOT identified a hydraulic ram pump from a description in 10.9 seconds and retrieved the operating passage and original figures on follow-up in 12.3 seconds. The simplification fell back to cited excerpts, and two other questions lacked sufficient archive evidence. [Measurements and limitations](docs/RIBOT_2_5_ARCHITECTURE.md#descriptive-retrieval-rehearsal)
 
 ## Assignment 5 local demonstration
 
