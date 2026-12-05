@@ -1,8 +1,10 @@
-# `rag-starter` — the HMSTI 509 personal-assistant spine
+# RIBOT
+
+I began RIBOT as my TECHIN 509 offline preparedness assistant. I submitted [RIBOT 1.0](https://github.com/ksteve3/TECHIN509-Katie/tree/d09c2179fe43423a52a9edee5fa4b019da89df8a) to Canvas. My tested 2.0 preview added persistent history and Kiwix retrieval. My 2.1 experimental branch adds optional topic ranking and illustrations. I keep the original coursework entry point and demo documentation below.
+
+[Offline desktop setup](docs/OFFLINE_DESKTOP.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ## Assignment 5 local demonstration
-
-Before launching for the first time, I create a virtual environment and install the project dependencies with `python -m venv .venv` and `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. I can run in Simulated FakeLLM mode after that setup. For real local inference I also install Ollama and download `qwen3.5:2b` while online.
 
 I run **RIBOT — Offline Knowledge Assistant** from this worktree. My demo uses
 approved preparedness summaries and a separate CDC water-storage reference.

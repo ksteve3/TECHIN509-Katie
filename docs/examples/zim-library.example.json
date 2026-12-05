@@ -1,0 +1,21 @@
+{
+  "volumes": {"X": {"serial": "00000000", "label": "Example offline library"}},
+  "portable_tools": ["X:\\Tools\\kiwix-serve.exe"],
+  "approved_archive_ids": [],
+  "archives": [{
+    "filename": "example_en_all.zim",
+    "title": "Example archive",
+    "language": "eng",
+    "category": "education",
+    "publication_date": "2026-01-01",
+    "relative_path": "Archives\\example_en_all.zim",
+    "last_seen_drive": "X:",
+    "volume_label": "Example offline library",
+    "volume_serial": "00000000",
+    "bytes": 12345678,
+    "uuid": "00000000-0000-4000-8000-000000000000",
+    "split": false,
+    "availability": "header and directory readable",
+    "fulltext_index": "embedded marker (example only)"
+  }]
+}
