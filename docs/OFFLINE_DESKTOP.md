@@ -2,24 +2,47 @@
 
 ## RIBOT 2.5 Conversational Research Preview
 
-I run the preview directly from the publication worktree in a new local profile. My regular RIBOT 2.3 shortcut and its profile remain available for fallback. On Windows I use an existing Python environment with the repository dependencies and Pillow, Chrome for the standalone window, and a local Ollama service with `qwen3.5:2b` and optionally `qwen3.5:9b-q4_K_M` already installed. I make sure my virtual environment is active in the shell for the example below.
+I run the preview directly from the publication checkout in a new local profile. My regular RIBOT 2.3 shortcut and its profile remain available for fallback.
+
+### Prepare a checkout
+
+I clone the publication branch, create a virtual environment outside any shared runtime, and install the Python dependencies. The verified environment used Python 3.14.8, Streamlit 1.65.0 and Pillow 12.3.0. Package setup and model downloads are one-time prerequisites for a new machine.
 
 ```powershell
-# Run in PowerShell from the checkout root with the intended virtual environment active.
+git clone --branch codex/ribot-2.5-publication https://github.com/ksteve3/TECHIN509-Katie.git RIBOT-2.5
+Set-Location RIBOT-2.5
+python -m venv .venv
+& '.\.venv\Scripts\python.exe' -m pip install -r requirements.txt 'streamlit==1.65.0' 'Pillow==12.3.0'
+```
+
+I use Chrome for the dedicated app window and a local Ollama service with `qwen3.5:2b` already installed. I also provision `qwen3.5:9b-q4_K_M` for Detailed composition and `nomic-embed-text:v1.5` for optional semantic title suggestions. The archive and subtitle options also depend on my local data and tools.
+
+### Launch without replacing an installed edition
+
+```powershell
+# Run in PowerShell from the checkout root.
 $ribotLocal = $env:LOCALAPPDATA
 $ribotPreview = Join-Path $ribotLocal 'RIBOT-Preview-2-5'
+$ribotPath = $env:PATH
+$ribotComposer = $env:RIBOT_COMPOSER
 try {
+    $ribotOllama = Join-Path $ribotLocal 'Programs\Ollama'
+    if (Test-Path -LiteralPath (Join-Path $ribotOllama 'ollama.exe')) {
+        $env:PATH = "$ribotOllama;$ribotPath"
+    }
     $env:LOCALAPPDATA = $ribotPreview
     $env:RIBOT_COMPOSER = '1'
-    python -B .\desktop\launcher.pyw
+    & '.\.venv\Scripts\python.exe' -B '.\desktop\launcher.pyw'
 } finally {
     $env:LOCALAPPDATA = $ribotLocal
+    $env:PATH = $ribotPath
+    $env:RIBOT_COMPOSER = $ribotComposer
 }
 ```
 
 I close the dedicated app window to stop its owned server. For a terminal-driven browser preview I can use `python -B .\desktop\launcher.pyw --serve 8767` in the same profile if the port is free. That route expects `RIBOT_DESKTOP_BACKEND=ollama` for real local-model use. I open `http://127.0.0.1:8767` and stop only that terminal with Ctrl+C.
 
-I choose **Combined knowledge** and **Detailed**, then enable **Experimental grounded conversational answers** and **Show illustrations** in Settings. I set up optional archives by adapting [the example inventory](examples/zim-library.example.json) under the selected profile's local `RIBOT` folder, outside the checkout. I approve individual archives in **Archive manager**. Existing external files can stay in place. The curated sources and calculator work without Kiwix. Nomic title suggestions require the local embedding model and an existing or intentionally built index. [Knowledge catalog setup](KNOWLEDGE_CATALOG.md)
+I choose **Combined knowledge** and **Detailed**, then enable **Experimental grounded conversational answers** and **Show illustrations** in Settings. I set up optional archives by adapting [the example inventory](examples/zim-library.example.json) under the selected profile's local `RIBOT` folder, outside the checkout. I approve individual archives in **Archive manager**. Existing external files can stay in place. The curated sources and calculator work without Kiwix. I can also enroll my own media drives and index existing subtitle sidecars. The setup guide explains the optional semantic index and its evaluation gate. [Knowledge catalog setup](KNOWLEDGE_CATALOG.md)
 
 The launcher restricts its application services to loopback and disables Streamlit usage reporting. The standalone launcher leaves the existing desktop shortcut alone. [Architecture and limits](RIBOT_2_5_ARCHITECTURE.md)
 

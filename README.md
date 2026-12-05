@@ -4,7 +4,54 @@ I built RIBOT to find practical information when the internet is unavailable. I 
 
 [Preview setup and launch](docs/OFFLINE_DESKTOP.md) · [Architecture and verification](docs/RIBOT_2_5_ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
-The preview uses local Ollama and my approved Kiwix sources. I can search an existing media catalog, use Nomic for semantic title suggestions, inspect timestamped subtitle evidence, and run offline tools such as the cited water calculator. The publication candidate was checked against **361 guarded regression tests**. The architecture guide separates regression coverage, real-model measurements, and known limits.
+## What I can do offline
+
+- Ask an initial research question or rework an earlier answer. RIBOT interprets informal wording, spelling, audience, depth and format. A follow-up can reuse the previous evidence while retaining the citations.
+- Search curated references and approved ZIM articles. Retrieval-augmented generation (RAG) gives relevant passages to local Qwen before it writes an answer. Qwen 3.5 2B handles lighter modes. The experimental Detailed composer uses Qwen 3.5 9B and can repair individual sentences. If checks fail, I can still read the source passages.
+- Search a media catalog with keywords or optional Nomic semantic title suggestions. I can inspect timestamped subtitle evidence even if the original video drive is disconnected. Playback requires the file.
+- Keep conversation history locally and save preferences through explicit memory approvals. Use the validated water calculator, source listing, and diagram tool without a cloud account.
+- Inspect original archived illustrations next to the relevant explanation. The preview offers 2× and 4× local enhancement while preserving the original.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Standalone window and Streamlit"] --> B["Interpret question and select a route"]
+    B --> C["Curated references or approved Kiwix archives"]
+    B --> D["SQLite catalog, Nomic titles and subtitle search"]
+    B --> E["Retain prior evidence and local context"]
+    C --> F["Local Ollama and Qwen composer"]
+    D --> I["Video leads and timestamped evidence"]
+    B --> J["Validated offline calculator"]
+    E --> F
+    F --> G["Check citations and conditions, repair flagged sentences"]
+    G --> H["Cited answer with original figures, or source excerpts"]
+```
+
+## Verified library coverage
+
+| Resource | What I verified |
+| --- | --- |
+| ZIM inventory | **1,173 archives**, about **2.345 TB** of inventoried content. |
+| ZIM content lookup | **Two approved archives** in the verified profile. An inventory entry alone gives no full-text access. |
+| Media catalog | **32,209 video-format records**, with **30,577 distinct indexed titles**. Title matches help locate resources. |
+| Subtitle evidence | **59,983 timestamped cues** from **82 video sources** with existing subtitles. |
+
+## Run the preview
+
+For the standalone Windows window I use Python with Streamlit and Pillow, Chrome, and local Ollama with the required model already available. Kiwix and the media catalog are optional. Once the software and model files are available, the preview runs locally. The setup guide includes a clean-profile launch, a sanitized archive template, and instructions for connecting a different library. [Reproduce the preview](docs/OFFLINE_DESKTOP.md)
+
+## Development and verification
+
+| Stage | Milestone |
+| --- | --- |
+| 1.0 · Assignment 5 | ChatBot, cited document retrieval, refusals and typed tools, **159 tests**. |
+| 2.0–2.2 | Local history and archives, offline illustrations, a persistent drive catalog. |
+| 2.3 · Stable desktop | Subtitle search, approved memory, Nomic title suggestions and a 9B research profile, **224 tests**. |
+| 2.4–2.5 · Research preview | Better follow-up interpretation, numbered original figures and local image enhancement. Claude Code's independent review and composer checkpoint reached **350 tests**. |
+| 2.5 · Conversational research | Codex extended composition to initial answers and strengthened follow-up, format and condition checks, **361 tests**. |
+
+The guarded suite passed **361 tests with zero external network attempts**. A separate local Ollama and Kiwix rehearsal verified five demonstration prompts. The checks are heuristic, and some exact formatting requests still fall back to excerpts when a rewrite misses essential conditions. The sealed evaluation remains unrun. Regression coverage does not establish factual accuracy. [Rehearsal, benchmarks and limitations](docs/RIBOT_2_5_ARCHITECTURE.md#verification-and-limits)
 
 ## Assignment 5 local demonstration
 

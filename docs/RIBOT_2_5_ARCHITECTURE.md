@@ -12,13 +12,13 @@
 
 I ran the 361-test guarded suite with FakeLLM and fake embeddings, allowing only loopback connections. It passed with **zero external network attempts**. The following single-run rehearsal used the real local Ollama models and approved archive setup. The timings include applicable retrieval and figure resolution.
 
-| Task | Observed result | Time |
+| Rehearsed question | Observed result | Time |
 | --- | --- | ---: |
-| Hydraulic ram pump explanation | Cited response with original Figure 1 and Figure 1B displayed inline | 20.0 s |
-| Convert that explanation to a table | Cited rows from retained passages, zero new searches | 10.8 s |
-| Explain solar energy | Cited initial answer | 4.7 s |
-| Shorten that answer | Shorter answer, zero new searches | 3.2 s |
-| Calculate water for four people over thirty days | 120 US gallons under the stated baseline assumptions | 2.4 s |
+| How does a hydraulic ram pump work? | Cited response with original Figure 1 and Figure 1B displayed inline | 19.97 s |
+| Put that into a table. | Cited rows from the pump passages, zero new searches | 10.83 s |
+| What is solar energy? | Cited initial answer in a new chat | 4.71 s |
+| Same thing, but shorter. | Shorter solar answer, zero new searches | 3.17 s |
+| Calculate water for four people over thirty days. | 120 US gallons under the stated baseline assumptions | 2.38 s |
 
 In a focused synthetic run, the siphon explanation preserved both startup requirements and the stopping conditions in 5.08 s. A requested three-bullet child explanation fell back after 19.38 s because the generated version omitted a requirement. In the earlier development comparison, direct prose passed 7 of 13 cases under strict review, with 1 minor issue and 5 failures. The lexical checks caught 27 of 30 labeled problems and flagged 9 of 31 clean answers. These small development samples establish behavior on those cases. The sealed evaluation remains private and unrun.
 
