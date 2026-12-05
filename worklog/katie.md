@@ -87,3 +87,8 @@ I ran python -B -m pytest -q -p no:cacheprovider with the offline socket guard a
 - I prepared the portable preview documentation, architecture and release notes in README.md, CHANGELOG.md, docs/OFFLINE_DESKTOP.md and docs/RIBOT_2_5_ARCHITECTURE.md. The public snapshot preserves the verified application and regression-test files. Application and documentation commit: __CODE__.
 - I ran the full pytest suite through the socket audit guard with FakeLLM and fake embeddings, `-q -p no:cacheprovider`, and bytecode writes disabled. Result: 361 passed in 10.80 seconds with zero external network attempts. My separate five-question rehearsal used live Ollama and local Kiwix. Its rounded timings and known limits are in the architecture guide.
 - Open review items include semantic claim verification, occasional format fallback, and the quality limits of some archived images. The sealed evaluation, diagnostic files and personal runtime data stay local.
+
+## 2026-12-05 — Public 2.5 documentation refresh
+
+- I directed Codex to update the existing draft review in place. I published aggregate catalog and archive coverage, a diagram and version timeline, portable launch and library setup, and the exact five rehearsed prompts with timings. The Claude Code and Codex implementation credit is in the preceding entry. Documentation commit: `b335bbe62bcf17de03f778ea54fe029b50565132`.
+- I used the guarded `pytest -q -p no:cacheprovider` run with FakeLLM and fake embeddings. Result: 361 passed in 10.60 seconds, with zero external network attempts. No application or regression-test files changed. Open limitations include heuristic citation validation, occasional formatting fallback and the unrun sealed evaluation.
